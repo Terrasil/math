@@ -24,8 +24,20 @@
 #if TE_MATH_VEC3_PADDING != 0 && TE_MATH_VEC3_PADDING != 1
 #error TE_MATH_VEC3_PADDING must be 0 or 1
 #endif
+// Direct GLM-style aliases use GCC's union-punning extension at runtime.
+// Keep the portable, constexpr-safe accessor API unless explicitly enabled.
+#ifndef TE_MATH_UNION_ALIASES
+#define TE_MATH_UNION_ALIASES 0
+#endif
+#if TE_MATH_UNION_ALIASES != 0 && TE_MATH_UNION_ALIASES != 1
+#error TE_MATH_UNION_ALIASES must be 0 or 1
+#endif
+#if TE_MATH_UNION_ALIASES && (!defined(__GNUC__) || defined(__clang__))
+#error TE_MATH_UNION_ALIASES is supported here only with GCC
+#endif
 namespace te::math {
     inline constexpr bool vec3_padded = TE_MATH_VEC3_PADDING != 0;
+    inline constexpr bool union_aliases = TE_MATH_UNION_ALIASES != 0;
     // Scalar operations use normal C++ arithmetic rules, including signed overflow
     // and division preconditions. Floating point assumes no finite-math-only flags.
     template <class T>
@@ -51,8 +63,16 @@ namespace te::math {
         requires small_dimension<N>
     struct vec;
     template <scalar T> struct vec<T, 1> {
+#if TE_MATH_UNION_ALIASES
+        union {
+            struct { T x; };
+            struct { T r; };
+            struct { T s; };
+        };
+#else
         T x{};
-        constexpr vec() noexcept = default;
+#endif
+        constexpr vec() noexcept : x{} {}
         constexpr explicit vec(T value) noexcept : x(value) {}
         constexpr explicit vec(std::array<T, 1> v) noexcept : x(v[0]) {}
         template <scalar U, std::size_t M>
@@ -65,6 +85,7 @@ namespace te::math {
             assert(i == 0);
             return x;
         }
+#if !TE_MATH_UNION_ALIASES
         constexpr T& r() noexcept {
             return x;
         }
@@ -77,10 +98,19 @@ namespace te::math {
         constexpr const T& s() const noexcept {
             return x;
         }
+#endif
     };
     template <scalar T> struct vec<T, 2> {
+#if TE_MATH_UNION_ALIASES
+        union {
+            struct { T x, y; };
+            struct { T r, g; };
+            struct { T s, t; };
+        };
+#else
         T x{}, y{};
-        constexpr vec() noexcept = default;
+#endif
+        constexpr vec() noexcept : x{}, y{} {}
         constexpr explicit vec(T s) noexcept : x(s), y(s) {}
         constexpr vec(T x_, T y_) noexcept : x(x_), y(y_) {}
         template <scalar U>
@@ -96,6 +126,7 @@ namespace te::math {
             assert(i < 2);
             return i == 0 ? x : y;
         }
+#if !TE_MATH_UNION_ALIASES
         constexpr T& r() noexcept {
             return x;
         }
@@ -120,14 +151,23 @@ namespace te::math {
         constexpr const T& t() const noexcept {
             return y;
         }
+#endif
         constexpr explicit vec(std::array<T, 2> v) noexcept : x(v[0]), y(v[1]) {}
     };
     template <scalar T> struct alignas(vec3_padded ? 4 * sizeof(T) : alignof(T)) vec<T, 3> {
+#if TE_MATH_UNION_ALIASES
+        union {
+            struct { T x, y, z; };
+            struct { T r, g, b; };
+            struct { T s, t, p; };
+        };
+#else
         T x{}, y{}, z{};
+#endif
 #if TE_MATH_VEC3_PADDING
         [[maybe_unused]] detail::reserved_storage<T> reserved_lane{};
 #endif
-        constexpr vec() noexcept = default;
+        constexpr vec() noexcept : x{}, y{}, z{} {}
         constexpr explicit vec(T s) noexcept : x(s), y(s), z(s) {}
         constexpr vec(T x_, T y_, T z_) noexcept : x(x_), y(y_), z(z_) {}
         constexpr vec(vec<T, 2> v, T z_) noexcept : x(v.x), y(v.y), z(z_) {}
@@ -146,6 +186,7 @@ namespace te::math {
             assert(i < 3);
             return i == 0 ? x : i == 1 ? y : z;
         }
+#if !TE_MATH_UNION_ALIASES
         constexpr T& r() noexcept {
             return x;
         }
@@ -182,11 +223,20 @@ namespace te::math {
         constexpr const T& p() const noexcept {
             return z;
         }
+#endif
         constexpr explicit vec(std::array<T, 3> v) noexcept : x(v[0]), y(v[1]), z(v[2]) {}
     };
     template <scalar T> struct vec<T, 4> {
+#if TE_MATH_UNION_ALIASES
+        union {
+            struct { T x, y, z, w; };
+            struct { T r, g, b, a; };
+            struct { T s, t, p, q; };
+        };
+#else
         T x{}, y{}, z{}, w{};
-        constexpr vec() noexcept = default;
+#endif
+        constexpr vec() noexcept : x{}, y{}, z{}, w{} {}
         constexpr explicit vec(T s) noexcept : x(s), y(s), z(s), w(s) {}
         constexpr vec(T x_, T y_, T z_, T w_) noexcept : x(x_), y(y_), z(z_), w(w_) {}
         constexpr vec(vec<T, 3> v, T w_) noexcept : x(v.x), y(v.y), z(v.z), w(w_) {}
@@ -202,6 +252,7 @@ namespace te::math {
             assert(i < 4);
             return i == 0 ? x : i == 1 ? y : i == 2 ? z : w;
         }
+#if !TE_MATH_UNION_ALIASES
         constexpr T& r() noexcept {
             return x;
         }
@@ -250,6 +301,7 @@ namespace te::math {
         constexpr const T& q() const noexcept {
             return w;
         }
+#endif
         constexpr explicit vec(std::array<T, 4> v) noexcept : x(v[0]), y(v[1]), z(v[2]), w(v[3]) {}
     };
     using vec1 = vec<float, 1>;
@@ -587,26 +639,27 @@ namespace te::math {
         }
     }
     template <scalar T> constexpr mat<T, 4> operator*(const mat<T, 4>& a, const mat<T, 4>& b) {
-        using V = vec<T, 4>;
-        if constexpr (std::same_as<T, float>) {
-            const auto column = [&](const V& v) {
-                const auto component = [&](auto field) {
-                    return (((a[0].*field) * v.x + (a[1].*field) * v.y) + (a[2].*field) * v.z) + (a[3].*field) * v.w;
-                };
-                return V{component(&V::x), component(&V::y), component(&V::z), component(&V::w)};
-            };
-            return {column(b[0]), column(b[1]), column(b[2]), column(b[3])};
-        } else {
-            const auto column = [&](const V& v) { return ((a[0] * v.x + a[1] * v.y) + a[2] * v.z) + a[3] * v.w; };
-            return {column(b[0]), column(b[1]), column(b[2]), column(b[3])};
-        }
+        const auto column = [&](const vec<T, 4>& v) {
+            auto r = a[0] * v.x;
+            r += a[1] * v.y;
+            r += a[2] * v.z;
+            r += a[3] * v.w;
+            return r;
+        };
+        return {column(b[0]), column(b[1]), column(b[2]), column(b[3])};
     }
     template <scalar T, std::size_t C, std::size_t R> constexpr mat<T, R, C> transpose(const mat<T, C, R>& a) {
-        mat<T, R, C> r{};
-        for (std::size_t i = 0; i < C; ++i)
-            for (std::size_t j = 0; j < R; ++j)
-                r[j][i] = a[i][j];
-        return r;
+        if constexpr ((std::same_as<T, float> || std::same_as<T, double>) && C >= 2 && R >= 2) {
+            return [&]<std::size_t... J>(std::index_sequence<J...>) {
+                return mat<T, R, C>{generate<T, C>([&](auto i) { return a[i][J]; })...};
+            }(std::make_index_sequence<R>{});
+        } else {
+            mat<T, R, C> r{};
+            for (std::size_t i = 0; i < C; ++i)
+                for (std::size_t j = 0; j < R; ++j)
+                    r[j][i] = a[i][j];
+            return r;
+        }
     }
 #define TE_MATH_MAT_OP(op)                                                                                             \
     template <scalar T, std::size_t C, std::size_t R>                                                                  \
@@ -844,7 +897,9 @@ namespace te::math {
         return dot(nr, i) < 0 ? n : -n;
     }
     template <scalar T, std::size_t N> constexpr vec<T, N>& operator+=(vec<T, N>& a, vec<T, N> b) {
-        return a = a + b;
+        for (std::size_t i = 0; i < N; ++i)
+            a[i] = T(detail::arithmetic_operand(a[i]) + detail::arithmetic_operand(b[i]));
+        return a;
     }
     template <scalar T, std::size_t N> constexpr vec<T, N>& operator-=(vec<T, N>& a, vec<T, N> b) {
         return a = a - b;

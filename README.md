@@ -122,3 +122,23 @@ The configuration must be consistent across all translation units and binary bou
 * Geometry and collision queries
 * Color processing
 * CPU-side rendering preparation
+
+### Direct Component Aliases (GCC)
+
+By default, the portable component accessors remain enabled. To use direct GLM-style union fields, set `TE_MATH_UNION_ALIASES=1` consistently across every translation unit, for example with `target_compile_definitions(your_target PRIVATE TE_MATH_UNION_ALIASES=1)`.
+
+```cpp
+#define TE_MATH_UNION_ALIASES 1
+#include <math/math.h>
+
+te::math::vec4 v{1.0f, 2.0f, 3.0f, 4.0f};
+v.r = 0.5f;
+float red = v.x;
+float alpha = v.a;
+```
+
+This mode uses the GCC union-punning extension, not portable ISO C++. It replaces the accessor methods with direct fields, preserves the storage layout on tested targets, and does not allocate extra storage. Use canonical `x/y/z/w` members for constant evaluation. Do not access an inactive union member through a pointer or reference. For strictly conforming C++ use the default mode, which retains `r()`, `g()`, `b()`, `a()` and texture-coordinate accessors. See https://gcc.gnu.org/onlinedocs/gcc/Optimize-Options.html (`-fstrict-aliasing`).
+
+The 4x4 matrix product uses column-wise accumulation in the original left-to-right order. The matrix-vector product is unchanged.
+
+Vector `operator+=` updates components directly using the same scalar arithmetic rules as `operator+`. The direct union alias mode is experimental: GCC 14.2 benchmarks exposed substantial regressions in vector normalization and quaternion rotation. Leave it disabled when prioritizing throughput. The default accessor mode is inline/constexpr and does not inherently introduce function-call overhead in optimized builds.
