@@ -6,6 +6,7 @@
 #include <cmath>
 #include <concepts>
 #include <cstddef>
+#include <cstring>
 #include <limits>
 #include <optional>
 #include <numbers>
@@ -15,7 +16,7 @@
 #include <type_traits>
 
 #ifndef TE_MATH_VEC3_PADDING
-#define TE_MATH_VEC3_PADDING 1
+#define TE_MATH_VEC3_PADDING 0
 #endif
 #if TE_MATH_VEC3_PADDING != 0 && TE_MATH_VEC3_PADDING != 1
 #error TE_MATH_VEC3_PADDING must be 0 or 1
@@ -296,8 +297,18 @@ namespace te::math {
             [&](auto i) { return detail::arithmetic_operand(a) op detail::arithmetic_operand(b[i]); });                \
     }
     TE_MATH_VEC_OP(+)
-    TE_MATH_VEC_OP(-) TE_MATH_VEC_OP(*) TE_MATH_VEC_OP(/)
+    TE_MATH_VEC_OP(-) TE_MATH_VEC_OP(*)
 #undef TE_MATH_VEC_OP
+    template <scalar T, std::size_t N> constexpr vec<T, N> operator/(const vec<T, N>& a, const vec<T, N>& b) {
+        return generate<T, N>([&](auto i) { return a[i] / b[i]; });
+    }
+    template <scalar T, std::size_t N> constexpr vec<T, N> operator/(const vec<T, N>& a, std::type_identity_t<T> b) {
+        return generate<T, N>([&](auto i) { return a[i] / b; });
+    }
+    template <scalar T, std::size_t N> constexpr vec<T, N> operator/(std::type_identity_t<T> a, const vec<T, N>& b) {
+        return generate<T, N>([&](auto i) { return a / b[i]; });
+    }
+
         template <scalar T, std::size_t N>
         constexpr vec<T, N> operator-(vec<T, N> a) {
         return generate<T, N>([&](auto i) { return -a[i]; });
@@ -522,7 +533,17 @@ namespace te::math {
     using dmat4 = mat<double, 4>;
     template <scalar T, std::size_t C, std::size_t R>
     constexpr vec<T, R> operator*(const mat<T, C, R>& a, const vec<T, C>& b) {
-        if constexpr (C == 4 && R == 4 && std::floating_point<T>) {
+        if constexpr (C == 4 && R == 4 && std::same_as<T, float>) {
+            const auto r = (a[0] * b.x + a[1] * b.y) + (a[2] * b.z + a[3] * b.w);
+            if consteval {
+                return r;
+            } else {
+                // Keep the result as a single object copy for compiler SLP.
+                vec<T, 4> out;
+                std::memcpy(&out, &r, sizeof(out));
+                return out;
+            }
+        } else if constexpr (C == 4 && R == 4 && std::floating_point<T>) {
             auto calc = [&](auto field) {
                 return ((a[0].*field) * b.x + (a[1].*field) * b.y) + ((a[2].*field) * b.z + (a[3].*field) * b.w);
             };
@@ -923,6 +944,18 @@ namespace te::math {
             return d;
         }
     }
+    namespace detail {
+        template <std::floating_point T> constexpr auto inverse3(mat<T, 3> a) {
+            const auto x = a[0], y = a[1], z = a[2];
+            const T c00 = y.y * z.z - y.z * z.y, c01 = y.z * z.x - y.x * z.z, c02 = y.x * z.y - y.y * z.x;
+            const T c10 = z.y * x.z - z.z * x.y, c11 = z.z * x.x - z.x * x.z, c12 = z.x * x.y - z.y * x.x;
+            const T c20 = x.y * y.z - x.z * y.y, c21 = x.z * y.x - x.x * y.z, c22 = x.x * y.y - x.y * y.x;
+            const T r = T(1) / ((x.x * c00 + x.y * c01) + x.z * c02);
+            return mat<T, 3>{vec<T, 3>{c00 * r, c10 * r, c20 * r},
+                    vec<T, 3>{c01 * r, c11 * r, c21 * r},
+                    vec<T, 3>{c02 * r, c12 * r, c22 * r}};
+        }
+    }
     template <std::floating_point T, std::size_t N> constexpr mat<T, N> inverse_unchecked(const mat<T, N>& a) {
         if constexpr (N == 4) {
             auto [r, d] = detail::adj4(a);
@@ -930,8 +963,7 @@ namespace te::math {
                 d = dot(a[0], vec<T, 4>{r[0][0], r[1][0], r[2][0], r[3][0]});
             return r * (T(1) / d);
         } else if constexpr (N == 3) {
-            mat<T, 3> c{{cross(a[1], a[2]), cross(a[2], a[0]), cross(a[0], a[1])}};
-            return transpose(c) * (T(1) / dot(a[0], c[0]));
+            return detail::inverse3(a);
         } else if constexpr (N == 2) {
             mat<T, 2> r{{vec<T, 2>{a[1][1], -a[0][1]}, vec<T, 2>{-a[1][0], a[0][0]}}};
             return r * (T(1) / determinant(a));
@@ -1865,7 +1897,9 @@ namespace te::math {
         return {r.x, r.y, r.z, v.w};
     }
     template <std::floating_point T> constexpr mat<T, 4> mat4_cast_unit(quat_t<T> q) {
-        return trs_matrix(vec<T, 3>{}, q, vec<T, 3>{1, 1, 1});
+        const auto m = mat3_cast_unit(q);
+        return {vec<T, 4>{m[0], T(0)}, vec<T, 4>{m[1], T(0)},
+                vec<T, 4>{m[2], T(0)}, vec<T, 4>{0, 0, 0, 1}};
     }
     template <std::floating_point T> constexpr quat_t<T> nlerp_unit(quat_t<T> a, quat_t<T> b, T t) {
         return normalize(a * (T(1) - t) + (detail::rotation_dot(a, b) < 0 ? -b : b) * t);

@@ -90,10 +90,10 @@ Checked operations return an empty `std::optional` when a valid result cannot be
 
 ### Memory Layout
 
-Three-component vectors use a fourth reserved storage lane by default. To use the compact representation, define `TE_MATH_VEC3_PADDING` as `0` before including the header.
+Three-component vectors use compact storage by default. For applications requiring a fourth reserved storage lane, define `TE_MATH_VEC3_PADDING` as `1` before including the header.
 
 ```cpp
-#define TE_MATH_VEC3_PADDING 0
+#define TE_MATH_VEC3_PADDING 1
 #include <math/math.h>
 ```
 
