@@ -2,18 +2,21 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cassert>
 #include <cmath>
 #include <concepts>
 #include <cstddef>
-#include <cstring>
-#include <limits>
-#include <optional>
-#include <numbers>
 #include <cstdint>
-#include <utility>
+#include <cstring>
+#include <functional>
+#include <limits>
+#include <numbers>
+#include <optional>
+#include <ranges>
 #include <span>
 #include <type_traits>
+#include <utility>
 
 #ifndef TE_MATH_VEC3_PADDING
 #define TE_MATH_VEC3_PADDING 0
@@ -266,20 +269,9 @@ namespace te::math {
     using uvec3 = vec<unsigned, 3>;
     using uvec4 = vec<unsigned, 4>;
     template <scalar T, std::size_t N, class F> constexpr vec<T, N> generate(F f) {
-        if constexpr (N == 1)
-            return vec<T, 1>(T(f(0)));
-        else if constexpr (N == 2)
-            return {T(f(0)), T(f(1))};
-        else if constexpr (N == 3)
-            return {T(f(0)), T(f(1)), T(f(2))};
-        else if constexpr (N == 4)
-            return {T(f(0)), T(f(1)), T(f(2)), T(f(3))};
-        else {
-            vec<T, N> r{};
-            for (std::size_t i = 0; i < N; ++i)
-                r[i] = T(f(i));
-            return r;
-        }
+        return [&]<int... I>(std::integer_sequence<int, I...>) {
+            return vec<T, N>{T(f(I))...};
+        }(std::make_integer_sequence<int, static_cast<int>(N)>{});
     }
 #define TE_MATH_VEC_OP(op)                                                                                             \
     template <scalar T, std::size_t N> constexpr vec<T, N> operator op(const vec<T, N>& a, const vec<T, N>& b) {       \
@@ -798,10 +790,17 @@ namespace te::math {
             TM_UNARY(cos, std::cos(a[i])) TM_UNARY(tan, std::tan(a[i])) TM_UNARY(asin, std::asin(a[i]))
                 TM_UNARY(acos, std::acos(a[i])) TM_UNARY(atan, std::atan(a[i])) TM_UNARY(exp, std::exp(a[i]))
                     TM_UNARY(exp2, std::exp2(a[i])) TM_UNARY(log, std::log(a[i])) TM_UNARY(log2, std::log2(a[i]))
-                        TM_UNARY(sqrt, std::sqrt(a[i])) TM_UNARY(inversesqrt, T(1) / std::sqrt(a[i]))
+                        TM_UNARY(sqrt, std::sqrt(a[i]))
                             TM_UNARY(radians, a[i] * (std::numbers::pi_v<T> / T(180)))
                                 TM_UNARY(degrees, a[i] * (T(180) / std::numbers::pi_v<T>))
 #undef TM_UNARY
+    template <std::floating_point T, std::size_t N> constexpr vec<T, N> inversesqrt(vec<T, N> a) {
+        if constexpr (N >= 2 && (std::same_as<T, float> || std::same_as<T, double>))
+            return T(1) / sqrt(a);
+        else
+            return generate<T, N>([&](auto i) { return T(1) / std::sqrt(a[i]); });
+    }
+
 #define TM_BINARY(fn, expr)                                                                                            \
     template <scalar T, std::size_t N> constexpr vec<T, N> fn(vec<T, N> a, vec<T, N> b) {                              \
         return generate<T, N>([&](auto i) { return (expr); });                                                         \
@@ -816,7 +815,11 @@ namespace te::math {
         return generate<T, N>([&](auto i) { return std::atan2(a[i], b[i]); });
     }
     template <scalar T, std::size_t N> constexpr vec<T, N> clamp(vec<T, N> a, T l, T h) {
-        return generate<T, N>([&](auto i) { return std::clamp(a[i], l, h); });
+        assert(!(h < l));
+        if constexpr (N == 4 && (std::same_as<T, double> || (std::signed_integral<T> && sizeof(T) == 8)))
+            return min(max(a, vec<T, N>(l)), vec<T, N>(h));
+        else
+            return generate<T, N>([&](auto i) { return std::clamp(a[i], l, h); });
     }
     template <std::floating_point T, std::size_t N> constexpr vec<T, N> saturate(vec<T, N> a) {
         return clamp(a, T(0), T(1));
@@ -1152,270 +1155,54 @@ namespace te::math {
             out[i] = f(a[i], b[i]);
         return true;
     }
+    // Fixed extents retain the array size in the type and need no runtime size check.
+    template <class In, class Out, class F, std::size_t N, std::size_t M>
+        requires(N != std::dynamic_extent && M != std::dynamic_extent &&
+                 requires(F f, const In& i, Out& o) { o = f(i); })
+    constexpr bool transform_batch(std::span<const In, N> a, std::span<Out, M> out, F f) {
+        if constexpr (N != M)
+            return false;
+        else {
+            for (std::size_t i = 0; i < N; ++i)
+                out[i] = f(a[i]);
+            return true;
+        }
+    }
+    template <class A, class B, class Out, class F, std::size_t N, std::size_t M, std::size_t K>
+        requires(N != std::dynamic_extent && M != std::dynamic_extent && K != std::dynamic_extent &&
+                 requires(F f, const A& a, const B& b, Out& o) { o = f(a, b); })
+    constexpr bool zip_batch(std::span<const A, N> a, std::span<const B, M> b, std::span<Out, K> out, F f) {
+        if constexpr (N != M || N != K)
+            return false;
+        else {
+            for (std::size_t i = 0; i < N; ++i)
+                out[i] = f(a[i], b[i]);
+            return true;
+        }
+    }
+
 } // namespace te::math
 
-#include <array>
 namespace te::math::color::detail {
-    // Generated from IEC sRGB EOTF using 60 decimal digits; binary32 values.
-    inline constexpr std::array<float, 256> srgb8_table{0x0.0p+0f,
-                                                        0x1.3e45680000000p-12f,
-                                                        0x1.3e45680000000p-11f,
-                                                        0x1.dd681c0000000p-11f,
-                                                        0x1.3e45680000000p-10f,
-                                                        0x1.8dd6c20000000p-10f,
-                                                        0x1.dd681c0000000p-10f,
-                                                        0x1.167cba0000000p-9f,
-                                                        0x1.3e45680000000p-9f,
-                                                        0x1.660e140000000p-9f,
-                                                        0x1.8dd6c20000000p-9f,
-                                                        0x1.b6a31c0000000p-9f,
-                                                        0x1.e1e31e0000000p-9f,
-                                                        0x1.07c38c0000000p-8f,
-                                                        0x1.1fcc2c0000000p-8f,
-                                                        0x1.390ffa0000000p-8f,
-                                                        0x1.53936c0000000p-8f,
-                                                        0x1.6f5ade0000000p-8f,
-                                                        0x1.8c6a940000000p-8f,
-                                                        0x1.aac6c00000000p-8f,
-                                                        0x1.ca73820000000p-8f,
-                                                        0x1.eb74e20000000p-8f,
-                                                        0x1.06e76c0000000p-7f,
-                                                        0x1.18c2a60000000p-7f,
-                                                        0x1.2b4e0a0000000p-7f,
-                                                        0x1.3e8b7c0000000p-7f,
-                                                        0x1.527cd60000000p-7f,
-                                                        0x1.6723ee0000000p-7f,
-                                                        0x1.7c82920000000p-7f,
-                                                        0x1.929a880000000p-7f,
-                                                        0x1.a96d920000000p-7f,
-                                                        0x1.c0fd680000000p-7f,
-                                                        0x1.d94bbe0000000p-7f,
-                                                        0x1.f25a440000000p-7f,
-                                                        0x1.0615520000000p-6f,
-                                                        0x1.135f3e0000000p-6f,
-                                                        0x1.210bb80000000p-6f,
-                                                        0x1.2f1b8c0000000p-6f,
-                                                        0x1.3d8f840000000p-6f,
-                                                        0x1.4c68660000000p-6f,
-                                                        0x1.5ba6fa0000000p-6f,
-                                                        0x1.6b4c040000000p-6f,
-                                                        0x1.7b58420000000p-6f,
-                                                        0x1.8bcc740000000p-6f,
-                                                        0x1.9ca9580000000p-6f,
-                                                        0x1.adefaa0000000p-6f,
-                                                        0x1.bfa0200000000p-6f,
-                                                        0x1.d1bb740000000p-6f,
-                                                        0x1.e4425a0000000p-6f,
-                                                        0x1.f735860000000p-6f,
-                                                        0x1.054ad40000000p-5f,
-                                                        0x1.0f31ba0000000p-5f,
-                                                        0x1.194fcc0000000p-5f,
-                                                        0x1.23a55e0000000p-5f,
-                                                        0x1.2e32c80000000p-5f,
-                                                        0x1.38f8600000000p-5f,
-                                                        0x1.43f6780000000p-5f,
-                                                        0x1.4f2d640000000p-5f,
-                                                        0x1.5a9d760000000p-5f,
-                                                        0x1.6647020000000p-5f,
-                                                        0x1.722a560000000p-5f,
-                                                        0x1.7e47c80000000p-5f,
-                                                        0x1.8a9fa40000000p-5f,
-                                                        0x1.97323a0000000p-5f,
-                                                        0x1.a3ffd80000000p-5f,
-                                                        0x1.b108d00000000p-5f,
-                                                        0x1.be4d6c0000000p-5f,
-                                                        0x1.cbcdfa0000000p-5f,
-                                                        0x1.d98ac60000000p-5f,
-                                                        0x1.e7841c0000000p-5f,
-                                                        0x1.f5ba480000000p-5f,
-                                                        0x1.0216ca0000000p-4f,
-                                                        0x1.096f260000000p-4f,
-                                                        0x1.10e65c0000000p-4f,
-                                                        0x1.187c900000000p-4f,
-                                                        0x1.2031e80000000p-4f,
-                                                        0x1.2806880000000p-4f,
-                                                        0x1.2ffa920000000p-4f,
-                                                        0x1.380e2a0000000p-4f,
-                                                        0x1.4041740000000p-4f,
-                                                        0x1.4894940000000p-4f,
-                                                        0x1.5107ac0000000p-4f,
-                                                        0x1.599ade0000000p-4f,
-                                                        0x1.624e4e0000000p-4f,
-                                                        0x1.6b221e0000000p-4f,
-                                                        0x1.7416700000000p-4f,
-                                                        0x1.7d2b660000000p-4f,
-                                                        0x1.8661200000000p-4f,
-                                                        0x1.8fb7c00000000p-4f,
-                                                        0x1.992f680000000p-4f,
-                                                        0x1.a2c83a0000000p-4f,
-                                                        0x1.ac82560000000p-4f,
-                                                        0x1.b65ddc0000000p-4f,
-                                                        0x1.c05aec0000000p-4f,
-                                                        0x1.ca79a80000000p-4f,
-                                                        0x1.d4ba300000000p-4f,
-                                                        0x1.df1ca20000000p-4f,
-                                                        0x1.e9a1200000000p-4f,
-                                                        0x1.f447ca0000000p-4f,
-                                                        0x1.ff10bc0000000p-4f,
-                                                        0x1.04fe0c0000000p-3f,
-                                                        0x1.0a84fe0000000p-3f,
-                                                        0x1.101d440000000p-3f,
-                                                        0x1.15c6ee0000000p-3f,
-                                                        0x1.1b82080000000p-3f,
-                                                        0x1.214ea60000000p-3f,
-                                                        0x1.272cd40000000p-3f,
-                                                        0x1.2d1ca20000000p-3f,
-                                                        0x1.331e1e0000000p-3f,
-                                                        0x1.3931580000000p-3f,
-                                                        0x1.3f56600000000p-3f,
-                                                        0x1.458d420000000p-3f,
-                                                        0x1.4bd60e0000000p-3f,
-                                                        0x1.5230d40000000p-3f,
-                                                        0x1.589da00000000p-3f,
-                                                        0x1.5f1c840000000p-3f,
-                                                        0x1.65ad8a0000000p-3f,
-                                                        0x1.6c50c40000000p-3f,
-                                                        0x1.73063e0000000p-3f,
-                                                        0x1.79ce060000000p-3f,
-                                                        0x1.80a82e0000000p-3f,
-                                                        0x1.8794c00000000p-3f,
-                                                        0x1.8e93cc0000000p-3f,
-                                                        0x1.95a55e0000000p-3f,
-                                                        0x1.9cc9860000000p-3f,
-                                                        0x1.a400520000000p-3f,
-                                                        0x1.ab49ce0000000p-3f,
-                                                        0x1.b2a60a0000000p-3f,
-                                                        0x1.ba15120000000p-3f,
-                                                        0x1.c196f40000000p-3f,
-                                                        0x1.c92bbe0000000p-3f,
-                                                        0x1.d0d37c0000000p-3f,
-                                                        0x1.d88e3e0000000p-3f,
-                                                        0x1.e05c0e0000000p-3f,
-                                                        0x1.e83cfc0000000p-3f,
-                                                        0x1.f031160000000p-3f,
-                                                        0x1.f838660000000p-3f,
-                                                        0x1.00297e0000000p-2f,
-                                                        0x1.0440720000000p-2f,
-                                                        0x1.0861160000000p-2f,
-                                                        0x1.0c8b700000000p-2f,
-                                                        0x1.10bf860000000p-2f,
-                                                        0x1.14fd600000000p-2f,
-                                                        0x1.1945020000000p-2f,
-                                                        0x1.1d96760000000p-2f,
-                                                        0x1.21f1be0000000p-2f,
-                                                        0x1.2656e40000000p-2f,
-                                                        0x1.2ac5ec0000000p-2f,
-                                                        0x1.2f3ede0000000p-2f,
-                                                        0x1.33c1c00000000p-2f,
-                                                        0x1.384e980000000p-2f,
-                                                        0x1.3ce56c0000000p-2f,
-                                                        0x1.4186420000000p-2f,
-                                                        0x1.4631200000000p-2f,
-                                                        0x1.4ae60e0000000p-2f,
-                                                        0x1.4fa5100000000p-2f,
-                                                        0x1.546e2c0000000p-2f,
-                                                        0x1.59416c0000000p-2f,
-                                                        0x1.5e1ed00000000p-2f,
-                                                        0x1.6306640000000p-2f,
-                                                        0x1.67f82a0000000p-2f,
-                                                        0x1.6cf4280000000p-2f,
-                                                        0x1.71fa680000000p-2f,
-                                                        0x1.770aec0000000p-2f,
-                                                        0x1.7c25bc0000000p-2f,
-                                                        0x1.814adc0000000p-2f,
-                                                        0x1.867a540000000p-2f,
-                                                        0x1.8bb4280000000p-2f,
-                                                        0x1.90f8600000000p-2f,
-                                                        0x1.9647000000000p-2f,
-                                                        0x1.9ba0100000000p-2f,
-                                                        0x1.a103940000000p-2f,
-                                                        0x1.a671920000000p-2f,
-                                                        0x1.abea100000000p-2f,
-                                                        0x1.b16d140000000p-2f,
-                                                        0x1.b6faa40000000p-2f,
-                                                        0x1.bc92c60000000p-2f,
-                                                        0x1.c2357e0000000p-2f,
-                                                        0x1.c7e2d20000000p-2f,
-                                                        0x1.cd9aca0000000p-2f,
-                                                        0x1.d35d6a0000000p-2f,
-                                                        0x1.d92ab60000000p-2f,
-                                                        0x1.df02b80000000p-2f,
-                                                        0x1.e4e5700000000p-2f,
-                                                        0x1.ead2e80000000p-2f,
-                                                        0x1.f0cb260000000p-2f,
-                                                        0x1.f6ce2c0000000p-2f,
-                                                        0x1.fcdc000000000p-2f,
-                                                        0x1.017a560000000p-1f,
-                                                        0x1.048c180000000p-1f,
-                                                        0x1.07a34a0000000p-1f,
-                                                        0x1.0abfee0000000p-1f,
-                                                        0x1.0de2080000000p-1f,
-                                                        0x1.11099a0000000p-1f,
-                                                        0x1.1436a80000000p-1f,
-                                                        0x1.1769320000000p-1f,
-                                                        0x1.1aa13e0000000p-1f,
-                                                        0x1.1ddeca0000000p-1f,
-                                                        0x1.2121de0000000p-1f,
-                                                        0x1.246a7a0000000p-1f,
-                                                        0x1.27b8a00000000p-1f,
-                                                        0x1.2b0c540000000p-1f,
-                                                        0x1.2e65980000000p-1f,
-                                                        0x1.31c46e0000000p-1f,
-                                                        0x1.3528dc0000000p-1f,
-                                                        0x1.3892e00000000p-1f,
-                                                        0x1.3c02800000000p-1f,
-                                                        0x1.3f77bc0000000p-1f,
-                                                        0x1.42f29a0000000p-1f,
-                                                        0x1.4673180000000p-1f,
-                                                        0x1.49f93e0000000p-1f,
-                                                        0x1.4d850a0000000p-1f,
-                                                        0x1.5116820000000p-1f,
-                                                        0x1.54ada40000000p-1f,
-                                                        0x1.584a780000000p-1f,
-                                                        0x1.5becfe0000000p-1f,
-                                                        0x1.5f95380000000p-1f,
-                                                        0x1.6343280000000p-1f,
-                                                        0x1.66f6d40000000p-1f,
-                                                        0x1.6ab03a0000000p-1f,
-                                                        0x1.6e6f600000000p-1f,
-                                                        0x1.7234480000000p-1f,
-                                                        0x1.75fef40000000p-1f,
-                                                        0x1.79cf640000000p-1f,
-                                                        0x1.7da59e0000000p-1f,
-                                                        0x1.8181a40000000p-1f,
-                                                        0x1.8563780000000p-1f,
-                                                        0x1.894b1c0000000p-1f,
-                                                        0x1.8d38920000000p-1f,
-                                                        0x1.912bde0000000p-1f,
-                                                        0x1.9525000000000p-1f,
-                                                        0x1.9923fe0000000p-1f,
-                                                        0x1.9d28d80000000p-1f,
-                                                        0x1.a133920000000p-1f,
-                                                        0x1.a5442c0000000p-1f,
-                                                        0x1.a95aac0000000p-1f,
-                                                        0x1.ad77100000000p-1f,
-                                                        0x1.b1995e0000000p-1f,
-                                                        0x1.b5c1980000000p-1f,
-                                                        0x1.b9efbe0000000p-1f,
-                                                        0x1.be23d40000000p-1f,
-                                                        0x1.c25dde0000000p-1f,
-                                                        0x1.c69ddc0000000p-1f,
-                                                        0x1.cae3d20000000p-1f,
-                                                        0x1.cf2fc00000000p-1f,
-                                                        0x1.d381aa0000000p-1f,
-                                                        0x1.d7d9940000000p-1f,
-                                                        0x1.dc377e0000000p-1f,
-                                                        0x1.e09b6a0000000p-1f,
-                                                        0x1.e5055c0000000p-1f,
-                                                        0x1.e975560000000p-1f,
-                                                        0x1.edeb5c0000000p-1f,
-                                                        0x1.f2676c0000000p-1f,
-                                                        0x1.f6e98c0000000p-1f,
-                                                        0x1.fb71bc0000000p-1f,
-                                                        0x1.0000000000000p+0f};
+    // IEC sRGB transfer-function coefficients.
+    inline constexpr double srgb_encoded_threshold = 0.04045;
+    inline constexpr double srgb_linear_threshold = 0.0031308;
+    inline constexpr double srgb_linear_scale = 12.92;
+    inline constexpr double srgb_offset = 0.055;
+    inline constexpr double srgb_scale = 1.055;
+    inline constexpr double srgb_gamma = 2.4;
+    inline constexpr auto unorm8_max = std::numeric_limits<std::uint8_t>::max();
+    inline constexpr auto srgb8_table = []() consteval {
+        std::array<float, std::size_t(unorm8_max) + 1> table{};
+        for (std::size_t i = 0; i < table.size(); ++i) {
+            const auto v = static_cast<long double>(i) / (table.size() - 1);
+            table[i] = static_cast<float>(v <= srgb_encoded_threshold ? v / srgb_linear_scale
+                : std::pow((v + srgb_offset) / srgb_scale, static_cast<long double>(srgb_gamma)));
+        }
+        return table;
+    }();
 } // namespace te::math::color::detail
 
-#include <bit>
 namespace te::math::color {
     // RGB: linear-light or encoded sRGB as indicated by function names; alpha is linear.
     // Default transfer functions use the standard positive domain (no clipping);
@@ -1423,13 +1210,15 @@ namespace te::math::color {
     using rgb = vec3;
     using rgba = vec4;
     template <std::floating_point T> constexpr T srgb_to_linear(T x) {
-        return x <= T(.04045) ? x * T(1.0 / 12.92) : std::pow((x + T(.055)) * T(1.0 / 1.055), T(2.4));
+        return x <= T(detail::srgb_encoded_threshold) ? x * T(1.0 / detail::srgb_linear_scale)
+            : std::pow((x + T(detail::srgb_offset)) * T(1.0 / detail::srgb_scale), T(detail::srgb_gamma));
     }
     template <std::floating_point T> constexpr T srgb_to_linear_extended(T x) {
         return std::copysign(srgb_to_linear(std::abs(x)), x);
     }
     template <std::floating_point T> constexpr T linear_to_srgb(T x) {
-        return x <= T(.0031308) ? x * T(12.92) : T(1.055) * std::pow(x, T(1) / T(2.4)) - T(.055);
+        return x <= T(detail::srgb_linear_threshold) ? x * T(detail::srgb_linear_scale)
+            : T(detail::srgb_scale) * std::pow(x, T(1) / T(detail::srgb_gamma)) - T(detail::srgb_offset);
     }
     template <std::floating_point T> constexpr T linear_to_srgb_extended(T x) {
         return std::copysign(linear_to_srgb(std::abs(x)), x);
@@ -1545,25 +1334,25 @@ namespace te::math::color {
         auto u = [](T v) {
             if (std::isnan(v))
                 return std::uint32_t(0);
-            return std::uint32_t(std::round(std::clamp(v, T(0), T(1)) * T(255)));
+            return std::uint32_t(std::round(std::clamp(v, T(0), T(1)) * T(detail::unorm8_max)));
         };
         return u(c.x) | (u(c.y) << 8) | (u(c.z) << 16) | (u(c.w) << 24);
     }
     constexpr vec4 unpack_rgba8(std::uint32_t c) {
-        constexpr float k = 1.0f / 255.0f;
+        constexpr float k = 1.0f / detail::unorm8_max;
         if constexpr (std::endian::native == std::endian::little) {
             auto b = std::bit_cast<std::array<std::uint8_t, 4>>(c);
             return vec4{float(b[0]), float(b[1]), float(b[2]), float(b[3])} * k;
         } else
-            return vec4{float(c & 255), float((c >> 8) & 255), float((c >> 16) & 255), float(c >> 24)} * k;
+            return vec4{float(c & detail::unorm8_max), float((c >> 8) & detail::unorm8_max), float((c >> 16) & detail::unorm8_max), float(c >> 24)} * k;
     }
-    // IEC EOTF evaluated offline for each of the 256 possible input codes; no dynamic initialization.
+    // IEC EOTF evaluated at compile time; no dynamic initialization.
     constexpr float srgb8_to_linear(std::uint8_t v) {
         return detail::srgb8_table[v];
     }
     constexpr vec4 decode_srgba8(std::uint32_t c) {
         return {srgb8_to_linear(std::uint8_t(c)), srgb8_to_linear(std::uint8_t(c >> 8)),
-                srgb8_to_linear(std::uint8_t(c >> 16)), float(c >> 24) * (1.f / 255.f)};
+                srgb8_to_linear(std::uint8_t(c >> 16)), float(c >> 24) * (1.f / detail::unorm8_max)};
     }
 } // namespace te::math::color
 
@@ -1599,9 +1388,6 @@ namespace te::math::color {
     }
 } // namespace te::math::color
 
-#include <bit>
-#include <functional>
-#include <ranges>
 namespace te::math {
     template <class> struct vector_traits;
     template <scalar T, std::size_t N> struct vector_traits<vec<T, N>> {
@@ -2167,7 +1953,6 @@ namespace te::math {
     using vec4_union = vec_union<float, 4>;
 } // namespace te::math
 
-#include <bit>
 namespace te::math {
     // Structure-of-arrays view: no allocation or ownership, each plane is contiguous.
     // Output planes must be disjoint; input planes may alias only for exact in-place

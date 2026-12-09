@@ -77,6 +77,21 @@ auto rgba = math::color::decode_srgba8(0xff3366ccu);
 
 HSV and HSL hue values are expressed in turns. Color transfer functions distinguish linear-light values from encoded sRGB values. Packed RGBA8 values store red in the least significant byte.
 
+### Batch Operations
+
+Batch operations accept dynamic spans as well as fixed-extent spans. Fixed extents allow the compiler to determine the element count and check size compatibility during compilation. A size mismatch returns `false` without writing output.
+
+```cpp
+const std::array<math::vec4, 4> a{};
+const std::array<math::vec4, 4> b{};
+std::array<math::vec4, 4> result{};
+
+math::zip_batch(std::span{a}, std::span{b}, std::span{result},
+                [](auto x, auto y) { return x + y; });
+```
+
+Input and output spans must be disjoint or exactly overlap for in-place operations. Partial overlap is not supported. Use dynamic spans for runtime-sized input.
+
 ### Numerical Operations
 
 Standard operations are intended for inputs satisfying their mathematical and numerical preconditions. Checked and robust variants are available when additional validation or support for extreme values is needed.
