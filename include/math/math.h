@@ -58,9 +58,9 @@ namespace te::math {
         }
     } // namespace detail
     template <std::size_t N>
-    concept small_dimension = (N >= 1 && N <= 4);
+    concept small_dimension = (N >= 2 && N <= 4);
     template <scalar T, std::size_t N>
-        requires(N > 0)
+        requires(N >= 2)
     struct vec {
         // Generic storage for dimensions above four. Small vectors use the
         // named-member specializations below, without any extra storage.
@@ -85,44 +85,6 @@ namespace te::math {
             assert(i < N);
             return values[i];
         }
-    };
-    template <scalar T> struct vec<T, 1> {
-#if TE_MATH_UNION_ALIASES
-        union {
-            struct { T x; };
-            struct { T r; };
-            struct { T s; };
-        };
-#else
-        T x{};
-#endif
-        constexpr vec() noexcept : x{} {}
-        constexpr explicit vec(T value) noexcept : x(value) {}
-        constexpr explicit vec(std::array<T, 1> v) noexcept : x(v[0]) {}
-        template <scalar U, std::size_t M>
-        constexpr explicit vec(const vec<U, M>& v) noexcept : x(static_cast<T>(v[0])) {}
-        constexpr T& operator[](std::size_t i) noexcept {
-            assert(i == 0);
-            return x;
-        }
-        constexpr const T& operator[](std::size_t i) const noexcept {
-            assert(i == 0);
-            return x;
-        }
-#if !TE_MATH_UNION_ALIASES
-        constexpr T& r() noexcept {
-            return x;
-        }
-        constexpr const T& r() const noexcept {
-            return x;
-        }
-        constexpr T& s() noexcept {
-            return x;
-        }
-        constexpr const T& s() const noexcept {
-            return x;
-        }
-#endif
     };
     template <scalar T> struct vec<T, 2> {
 #if TE_MATH_UNION_ALIASES
@@ -337,10 +299,6 @@ namespace te::math {
 #endif
         constexpr explicit vec(std::array<T, 4> v) noexcept : x(v[0]), y(v[1]), z(v[2]), w(v[3]) {}
     };
-    using vec1 = vec<float, 1>;
-    using dvec1 = vec<double, 1>;
-    using ivec1 = vec<int, 1>;
-    using uvec1 = vec<unsigned, 1>;
     using vec2 = vec<float, 2>;
     using vec3 = vec<float, 3>;
     using vec4 = vec<float, 4>;
@@ -398,10 +356,14 @@ namespace te::math {
         return generate<T, N>([&](auto i) { return -a[i]; });
     }
     template <scalar T, std::size_t N> constexpr bool operator==(vec<T, N> a, vec<T, N> b) {
-        for (std::size_t i = 0; i < N; ++i)
-            if (a[i] != b[i])
-                return false;
-        return true;
+        if constexpr (N == 2) return a.x == b.x && a.y == b.y;
+        else if constexpr (N == 3) return a.x == b.x && a.y == b.y && a.z == b.z;
+        else if constexpr (N == 4) return a.x == b.x && a.y == b.y && a.z == b.z && a.w == b.w;
+        else {
+            for (std::size_t i = 0; i < N; ++i)
+                if (a[i] != b[i]) return false;
+            return true;
+        }
     }
     template <scalar T, std::size_t N> constexpr T dot(vec<T, N> a, vec<T, N> b) {
         auto v = a * b;
@@ -447,9 +409,7 @@ namespace te::math {
                 return sum;
             } else {
             const double x = a.x;
-            if constexpr (N == 1)
-                return x * x;
-            else {
+            {
                 const double y = a.y;
                 if constexpr (N == 2)
                     return x * x + y * y;
@@ -468,9 +428,7 @@ namespace te::math {
     } // namespace detail
     // Fast path: squared length must be finite, normal and positive (N>1).
     template <std::floating_point T, std::size_t N> constexpr vec<T, N> normalize_unchecked(vec<T, N> a) {
-        if constexpr (N == 1)
-            return vec<T, 1>(std::copysign(T(1), a.x));
-        else if constexpr (N == 3) {
+        if constexpr (N == 3) {
             T inv = T(1) / std::sqrt((a.x * a.x + a.y * a.y) + a.z * a.z);
             return {a.x * inv, a.y * inv, a.z * inv};
         } else
@@ -478,11 +436,7 @@ namespace te::math {
     }
     // Robust finite nonzero input, including subnormal and huge vectors.
     template <std::floating_point T, std::size_t N> constexpr std::optional<vec<T, N>> try_normalize(vec<T, N> a) {
-        if constexpr (N == 1) {
-            if (!std::isfinite(a.x) || a.x == 0)
-                return {};
-            return normalize_unchecked(a);
-        } else if constexpr (std::same_as<T, float> && std::numeric_limits<float>::is_iec559 &&
+        if constexpr (std::same_as<T, float> && std::numeric_limits<float>::is_iec559 &&
                              std::numeric_limits<double>::digits >= 2 * std::numeric_limits<float>::digits &&
                              std::numeric_limits<double>::min_exponent <
                                  2 * (std::numeric_limits<float>::min_exponent - std::numeric_limits<float>::digits) &&
@@ -509,15 +463,10 @@ namespace te::math {
         }
     }
     template <std::floating_point T, std::size_t N> constexpr T length_unchecked(vec<T, N> a) {
-        if constexpr (N == 1)
-            return std::abs(a.x);
-        else
-            return std::sqrt(dot(a, a));
+        return std::sqrt(dot(a, a));
     }
     template <std::floating_point T, std::size_t N> constexpr T length_robust(vec<T, N> a) {
-        if constexpr (N == 1)
-            return std::abs(a.x);
-        else if constexpr (std::same_as<T, float> && std::numeric_limits<float>::is_iec559 &&
+        if constexpr (std::same_as<T, float> && std::numeric_limits<float>::is_iec559 &&
                            std::numeric_limits<double>::digits >= 2 * std::numeric_limits<float>::digits &&
                            std::numeric_limits<double>::min_exponent <
                                2 * (std::numeric_limits<float>::min_exponent - std::numeric_limits<float>::digits) &&
@@ -588,7 +537,7 @@ namespace te::math {
     }
     // Column-major: C columns, R rows. Default construction is zero, not identity.
     template <scalar T, std::size_t C, std::size_t R = C>
-        requires(C > 0 && R > 0)
+        requires(C >= 2 && R >= 2)
     struct mat {
         std::array<vec<T, R>, C> col{};
         constexpr mat() noexcept = default;
@@ -615,8 +564,6 @@ namespace te::math {
             return a;
         }
     };
-    using mat1 = mat<float, 1>;
-    using dmat1 = mat<double, 1>;
     using mat2 = mat<float, 2>;
     using mat3 = mat<float, 3>;
     using mat4 = mat<float, 4>;
@@ -641,9 +588,7 @@ namespace te::math {
                 return ((a[0].*field) * b.x + (a[1].*field) * b.y) + ((a[2].*field) * b.z + (a[3].*field) * b.w);
             };
             return {calc(&vec<T, 4>::x), calc(&vec<T, 4>::y), calc(&vec<T, 4>::z), calc(&vec<T, 4>::w)};
-        } else if constexpr (C == 1)
-            return a[0] * b[0];
-        else {
+        } else {
             auto r = a[0] * b[0] + a[1] * b[1];
             if constexpr (C == 3)
                 return r + a[2] * b[2];
@@ -659,19 +604,15 @@ namespace te::math {
     template <scalar T, std::size_t K, std::size_t R, std::size_t C>
     constexpr mat<T, C, R> operator*(const mat<T, K, R>& a, const mat<T, C, K>& b) {
         auto column = [&](const vec<T, K>& v) {
-            if constexpr (K == 1)
-                return a[0] * v[0];
+            auto q = a[0] * v[0] + a[1] * v[1];
+            if constexpr (K == 4)
+                return q + (a[2] * v[2] + a[3] * v[3]);
+            else if constexpr (K == 3)
+                return q + a[2] * v[2];
             else {
-                auto q = a[0] * v[0] + a[1] * v[1];
-                if constexpr (K == 4)
-                    return q + (a[2] * v[2] + a[3] * v[3]);
-                else if constexpr (K == 3)
-                    return q + a[2] * v[2];
-                else {
-                    for (std::size_t i = 2; i < K; ++i)
-                        q = q + a[i] * v[i];
-                    return q;
-                }
+                for (std::size_t i = 2; i < K; ++i)
+                    q = q + a[i] * v[i];
+                return q;
             }
         };
         if constexpr (C == 2)
@@ -1055,9 +996,7 @@ namespace te::math {
         }
     } // namespace detail
     template <std::floating_point T, std::size_t N> constexpr T determinant(const mat<T, N>& a) {
-        if constexpr (N == 1)
-            return a[0][0];
-        else if constexpr (N == 2)
+        if constexpr (N == 2)
             return a[0][0] * a[1][1] - a[1][0] * a[0][1];
         else if constexpr (N == 3)
             return dot(a[0], cross(a[1], a[2]));
@@ -1133,8 +1072,6 @@ namespace te::math {
         } else if constexpr (N == 2) {
             mat<T, 2> r{{vec<T, 2>{a[1][1], -a[0][1]}, vec<T, 2>{-a[1][0], a[0][0]}}};
             return r * (T(1) / determinant(a));
-        } else if constexpr (N == 1) {
-            return mat<T, 1>(T(1) / a[0][0]);
         } else {
             // Gauss-Jordan with partial pivoting; unchecked nonsingular input.
             auto b = a;
@@ -1598,13 +1535,16 @@ namespace te::math {
     template <std::size_t... I, scalar T, std::size_t N>
         requires(sizeof...(I) > 0 && ((I < N) && ...))
     constexpr auto swizzle(vec<T, N> v) {
-        return vec<T, sizeof...(I)>{get<I>(v)...};
+        if constexpr (sizeof...(I) == 1)
+            return (get<I>(v), ...);
+        else
+            return vec<T, sizeof...(I)>{get<I>(v)...};
     }
     template <scalar T, std::size_t N> constexpr vec<T, N> splat(T v) {
         return generate<T, N>([&](auto) { return v; });
     }
     template <scalar U, scalar T, std::size_t N> constexpr vec<U, N> vector_cast(vec<T, N> v) {
-        return generate<U, N>([&](auto i) { return static_cast<U>(v[i]); });
+        return vec<U, N>(v);
     } // conversions require representable values
     using mat2x2 = mat2;
     using mat2x3 = mat<float, 2, 3>;
@@ -1614,7 +1554,7 @@ namespace te::math {
     using mat3x4 = mat<float, 3, 4>;
     using mat4x2 = mat<float, 4, 2>;
     using mat4x4 = mat4;
-    template <std::size_t N> using mask = std::array<bool, N>;
+    template <std::size_t N> requires(N >= 2) using mask = std::array<bool, N>;
     template <std::size_t N> constexpr bool all(mask<N> m) {
         for (bool b : m)
             if (!b)
@@ -1633,12 +1573,12 @@ namespace te::math {
     template <scalar T, std::size_t N> constexpr vec<T, N> select(mask<N> m, vec<T, N> a, vec<T, N> b) {
         return generate<T, N>([&](auto i) { return m[i] ? a[i] : b[i]; });
     }
-#define TM_COMPARE(fn, op)                                                                                             \
-    template <scalar T, std::size_t N> constexpr mask<N> fn(vec<T, N> a, vec<T, N> b) {                                \
-        mask<N> m{};                                                                                                   \
-        for (std::size_t i = 0; i < N; ++i)                                                                            \
-            m[i] = a[i] op b[i];                                                                                       \
-        return m;                                                                                                      \
+#define TM_COMPARE(fn, op) \
+    template <scalar T, std::size_t N> constexpr mask<N> fn(vec<T, N> a, vec<T, N> b) { \
+        if constexpr (N == 2) return {a.x op b.x, a.y op b.y}; \
+        else if constexpr (N == 3) return {a.x op b.x, a.y op b.y, a.z op b.z}; \
+        else if constexpr (N == 4) return {a.x op b.x, a.y op b.y, a.z op b.z, a.w op b.w}; \
+        else { mask<N> m{}; for (std::size_t i = 0; i < N; ++i) m[i] = a[i] op b[i]; return m; } \
     }
     TM_COMPARE(less_than, <)
     TM_COMPARE(less_equal, <=) TM_COMPARE(greater_than, >) TM_COMPARE(greater_equal, >=) TM_COMPARE(equal, ==)
@@ -2064,7 +2004,7 @@ namespace te::math {
         return out;
     }
     template <scalar T, std::size_t N>
-        requires(N > 0)
+        requires(N >= 2)
     constexpr vec<T, N> from_array(const std::array<T, N>& a) noexcept {
         return vec<T, N>(a);
     }
@@ -2092,25 +2032,6 @@ namespace te::math {
     template <scalar T, std::size_t N>
         requires small_dimension<N>
     union vec_union;
-    template <scalar T> union vec_union<T, 1> {
-        struct position_type {
-            T x;
-        };
-        struct color_type {
-            T r;
-        };
-        struct texcoord_type {
-            T s;
-        };
-        position_type position;
-        color_type color;
-        texcoord_type texcoord;
-        constexpr vec_union() noexcept : position{} {}
-        constexpr explicit vec_union(const vec<T, 1>& v) noexcept : position{v.x} {}
-        constexpr vec<T, 1> to_vec() const noexcept {
-            return vec<T, 1>(position.x);
-        }
-    };
     template <scalar T> union vec_union<T, 2> {
         struct position_type {
             T x, y;
@@ -2173,7 +2094,6 @@ namespace te::math {
     constexpr vec_union<T, N> as_union(const vec<T, N>& v) noexcept {
         return vec_union<T, N>(v);
     }
-    using vec1_union = vec_union<float, 1>;
     using vec2_union = vec_union<float, 2>;
     using vec3_union = vec_union<float, 3>;
     using vec4_union = vec_union<float, 4>;
@@ -2184,7 +2104,7 @@ namespace te::math {
     // Output planes must be disjoint; input planes may alias only for exact in-place
     // operation in the corresponding plane. No cross-plane or partial overlap.
     template <class T, std::size_t N>
-        requires(scalar<std::remove_const_t<T>> && N > 0)
+        requires(scalar<std::remove_const_t<T>> && N >= 2)
     struct soa_view {
         std::array<std::span<T>, N> planes{};
         constexpr std::size_t size() const noexcept {
@@ -2218,10 +2138,7 @@ namespace te::math {
         if (!a.valid() || !out.valid() || a.size() != out.size())
             return false;
         const auto n = a.size();
-        if constexpr (N == 1) {
-            for (std::size_t i = 0; i < n; ++i)
-                out.planes[0][i] = std::copysign(T(1), a.planes[0][i]);
-        } else if constexpr (N == 2) {
+        if constexpr (N == 2) {
             const auto x = a.planes[0], y = a.planes[1];
             auto ox = out.planes[0], oy = out.planes[1];
             for (std::size_t i = 0; i < n; ++i) {

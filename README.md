@@ -7,7 +7,7 @@ The implementation uses fixed-size types, constrained templates and compile-time
 ### Features
 
 * Generic `vec<T, N>`, `mat<T, C, R = C>` and `quat_t<T>` types
-* Vector and matrix dimensions of any positive compile-time size; specialized fast paths for dimensions 1 through 4
+* Vector and matrix dimensions of any compile-time size >= 2; specialized fast paths for dimensions 2 through 4
 * Floating-point and integer vector and matrix arithmetic
 * Vector operations and component-wise functions
 * Matrix multiplication, transposition, determinants and inverses
@@ -49,7 +49,7 @@ math::mat<float, 4, 4> transform(1.0f);
 auto result = transform * math::vec4{position, 1.0f};
 ```
 
-Dimensions 1 through 4 retain their specialized named-member vector layouts and compile-time expanded operations. Larger vectors use contiguous `std::array<T, N>` storage; larger matrices use column-major storage and generic loops. Determinants above size 4 use elimination with partial pivoting, and unchecked inverses use Gauss-Jordan elimination with partial pivoting. Checked inverses retain the scaled-pivot algorithm and residual validation. Larger fixed sizes use stack/value storage; they are not intended as a replacement for dynamic, blocked BLAS on very large matrices. Quaternion, color and dimension-specific geometry APIs keep their natural dimensions.
+Dimensions 2 through 4 retain their specialized named-member vector layouts and compile-time expanded operations. Larger vectors use contiguous `std::array<T, N>` storage; larger matrices use column-major storage and generic loops. Determinants above size 4 use elimination with partial pivoting, and unchecked inverses use Gauss-Jordan elimination with partial pivoting. Checked inverses retain the scaled-pivot algorithm and residual validation. Larger fixed sizes use stack/value storage; they are not intended as a replacement for dynamic, blocked BLAS on very large matrices. Quaternion, color and dimension-specific geometry APIs keep their natural dimensions.
 
 Matrices use column-major storage. The first dimension specifies the number of columns and the second specifies the number of rows. Default construction produces a zero matrix; scalar construction initializes the diagonal.
 
@@ -155,10 +155,13 @@ The binary64 4x4 inverse uses a dedicated result path without returning a pair c
 
 ### Cache-sensitive bulk operations
 
-The compact AoS types remain the default. `soa_view<T, N>` provides a non-owning component-major layout for workloads that already store coordinates in separate arrays. `normalize_batch(soa_view<const T,N>, soa_view<T,N>)` normalizes these arrays without allocation or AoS conversion. Dimensions 1 and 2 have direct loops; 3 and 4 use a 128-element block of reciprocal lengths (512 bytes for float, 1024 bytes for double), followed by contiguous component scaling. Larger dimensions use a generic implementation. This uses the same normal-range precondition and mathematical formula as `normalize_unchecked`; FP contraction may affect final rounding. Exact in-place corresponding planes are supported, but cross-plane and partial overlap are forbidden. Size mismatches return false without writes. SoA is not universally faster, particularly for double vec3 on some CPUs. Benchmark with your application data and include conversion cost if conversion is necessary.
+The compact AoS types remain the default. `soa_view<T, N>` provides a non-owning component-major layout for workloads that already store coordinates in separate arrays. `normalize_batch(soa_view<const T,N>, soa_view<T,N>)` normalizes these arrays without allocation or AoS conversion. Dimension 2 has a direct loop; 3 and 4 use a 128-element block of reciprocal lengths (512 bytes for float, 1024 bytes for double), followed by contiguous component scaling. Larger dimensions use a generic implementation. This uses the same normal-range precondition and mathematical formula as `normalize_unchecked`; FP contraction may affect final rounding. Exact in-place corresponding planes are supported, but cross-plane and partial overlap are forbidden. Size mismatches return false without writes. SoA is not universally faster, particularly for double vec3 on some CPUs. Benchmark with your application data and include conversion cost if conversion is necessary.
 
 `affine_inverse(mat<T,N>)` is a specialized unchecked inverse for a nonsingular affine homogeneous matrix with bottom row `(0,...,0,1)`. It avoids the full matrix inverse and has dedicated paths for N=2,3,4; larger dimensions use the generic linear-block inverse. The structure must be known by the caller; debug builds assert it. Use `inverse` for general matrices or `try_inverse` for checked inversion. It does not silently substitute for the general inverse. No manual SIMD or approximate reciprocal square roots are used in these operations.
 
 ### Cache-local elimination for larger matrices
 
 For `float` and `double`, unchecked inversion uses column-contiguous elimination from dimension 8, and determinant evaluation from dimension 16. The selection is compile-time; smaller matrices, other scalar types, checked inverses, and all public signatures retain their previous implementation. The pivoting strategy and arithmetic expressions are unchanged; determinant elimination reuses the already-consumed pivot column for its multipliers, and inverse elimination snapshots its multipliers before updating the pivot column. This improves memory locality and lets the compiler vectorize contiguous inner loops. No approximate arithmetic, manual SIMD, dynamic allocation or new dependencies are introduced. The inverse uses an additional fixed-size vector of scratch storage. Performance depends on target architecture and dimension; thresholds are empirical on GCC 14.2 / Zen 4, not a guarantee on every compiler or CPU.
+
+## Minimum dimension
+Vectors, matrices (both axes), masks and vector SoA views require dimensions of at least two. Use native scalar types for one component. A one-component `swizzle` returns a scalar. This intentionally removes the previous dimension-one API.
