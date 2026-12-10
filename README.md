@@ -7,7 +7,7 @@ The implementation uses fixed-size types, constrained templates and compile-time
 ### Features
 
 * Generic `vec<T, N>`, `mat<T, C, R = C>` and `quat_t<T>` types
-* Vector and matrix dimensions from one to four
+* Vector and matrix dimensions of any positive compile-time size; specialized fast paths for dimensions 1 through 4
 * Floating-point and integer vector and matrix arithmetic
 * Vector operations and component-wise functions
 * Matrix multiplication, transposition, determinants and inverses
@@ -48,6 +48,8 @@ math::mat<float, 4, 4> transform(1.0f);
 
 auto result = transform * math::vec4{position, 1.0f};
 ```
+
+Dimensions 1 through 4 retain their specialized named-member vector layouts and compile-time expanded operations. Larger vectors use contiguous `std::array<T, N>` storage; larger matrices use column-major storage and generic loops. Determinants above size 4 use elimination with partial pivoting, and unchecked inverses use Gauss-Jordan elimination with partial pivoting. Checked inverses retain the scaled-pivot algorithm and residual validation. Larger fixed sizes use stack/value storage; they are not intended as a replacement for dynamic, blocked BLAS on very large matrices. Quaternion, color and dimension-specific geometry APIs keep their natural dimensions.
 
 Matrices use column-major storage. The first dimension specifies the number of columns and the second specifies the number of rows. Default construction produces a zero matrix; scalar construction initializes the diagonal.
 
@@ -146,3 +148,7 @@ Vector `operator+=` updates components directly using the same scalar arithmetic
 ### Implementation notes
 
 The two-component FP32 clamp uses composed min/max for ordered bounds. The unchecked 3x3 inverse computes cofactors using direct scalar access and a row expansion of the determinant, without copying the input matrix. The mathematical formula is equivalent to the previous implementation, but floating-point rounding may differ. Use `try_inverse` for checked inversion; its implementation and contract are unchanged.
+
+### Small-matrix code generation
+
+The binary64 4x4 inverse uses a dedicated result path without returning a pair containing the intermediate adjugate. The binary32 inverse retains its previous implementation; determinant-only evaluation does not construct an adjugate. No approximation or change to the checked inverse is introduced.
