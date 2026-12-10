@@ -1081,10 +1081,22 @@ namespace te::math {
                 }
                 T pivot = b[k][k];
                 d *= pivot;
-                for (std::size_t i = k + 1; i < N; ++i) {
-                    T f = b[k][i] / pivot;
-                    for (std::size_t j = k + 1; j < N; ++j)
-                        b[j][i] -= f * b[j][k];
+                if constexpr (N >= 16 && (std::same_as<T, float> || std::same_as<T, double>)) {
+                    // Keep elimination factors in the pivot column; process each
+                    // remaining column contiguously (column-major storage).
+                    for (std::size_t i = k + 1; i < N; ++i)
+                        b[k][i] /= pivot;
+                    for (std::size_t j = k + 1; j < N; ++j) {
+                        const T top = b[j][k];
+                        for (std::size_t i = k + 1; i < N; ++i)
+                            b[j][i] -= b[k][i] * top;
+                    }
+                } else {
+                    for (std::size_t i = k + 1; i < N; ++i) {
+                        T f = b[k][i] / pivot;
+                        for (std::size_t j = k + 1; j < N; ++j)
+                            b[j][i] -= f * b[j][k];
+                    }
                 }
             }
             return d;
@@ -1142,14 +1154,30 @@ namespace te::math {
                     b[j][k] /= d;
                     r[j][k] /= d;
                 }
-                for (std::size_t i = 0; i < N; ++i)
-                    if (i != k) {
-                        T f = b[k][i];
-                        for (std::size_t j = 0; j < N; ++j) {
-                            b[j][i] -= f * b[j][k];
-                            r[j][i] -= f * r[j][k];
+                if constexpr (N >= 8 && (std::same_as<T, float> || std::same_as<T, double>)) {
+                    // Snapshot pivot-column factors before updating that column.
+                    const auto factors = b[k];
+                    for (std::size_t j = 0; j < N; ++j) {
+                        const T bp = b[j][k], rp = r[j][k];
+                        for (std::size_t i = 0; i < k; ++i) {
+                            b[j][i] -= factors[i] * bp;
+                            r[j][i] -= factors[i] * rp;
+                        }
+                        for (std::size_t i = k + 1; i < N; ++i) {
+                            b[j][i] -= factors[i] * bp;
+                            r[j][i] -= factors[i] * rp;
                         }
                     }
+                } else {
+                    for (std::size_t i = 0; i < N; ++i)
+                        if (i != k) {
+                            T f = b[k][i];
+                            for (std::size_t j = 0; j < N; ++j) {
+                                b[j][i] -= f * b[j][k];
+                                r[j][i] -= f * r[j][k];
+                            }
+                        }
+                }
             }
             return r;
         }
@@ -1811,6 +1839,53 @@ namespace te::math {
     template <std::floating_point T, std::size_t N> constexpr mat<T, N> inverse(const mat<T, N>& a) {
         return inverse_unchecked(a);
     }
+    // Affine inverse: bottom row must be (0, ..., 0, 1). The linear block
+    // must be nonsingular, well-conditioned and have representable intermediates.
+    // No runtime structure detection in release builds. Use try_inverse for
+    // unchecked structure, singular or numerically difficult inputs.
+    template <std::floating_point T, std::size_t N>
+        requires(N >= 2)
+    constexpr mat<T, N> affine_inverse(const mat<T, N>& a) {
+        assert(a[N - 1][N - 1] == T(1));
+        for (std::size_t i = 0; i + 1 < N; ++i)
+            assert(a[i][N - 1] == T(0));
+        if constexpr (N == 2) {
+            const T r = T(1) / a[0].x;
+            return {vec<T, 2>{r, T(0)}, vec<T, 2>{-(r * a[1].x), T(1)}};
+        } else if constexpr (N == 3) {
+            using V = vec<T, 2>;
+            using W = vec<T, 3>;
+            const auto r = inverse(mat<T, 2>{V{a[0].x, a[0].y}, V{a[1].x, a[1].y}});
+            const auto t = -(r * V{a[2].x, a[2].y});
+            return {W{r[0], T(0)}, W{r[1], T(0)}, W{t, T(1)}};
+        } else if constexpr (N == 4) {
+            using V = vec<T, 3>;
+            using W = vec<T, 4>;
+            const auto r = inverse(mat<T, 3>{V{a[0].x, a[0].y, a[0].z},
+                                             V{a[1].x, a[1].y, a[1].z},
+                                             V{a[2].x, a[2].y, a[2].z}});
+            const auto t = -(r * V{a[3].x, a[3].y, a[3].z});
+            return {W{r[0], T(0)}, W{r[1], T(0)}, W{r[2], T(0)}, W{t, T(1)}};
+        } else {
+            mat<T, N - 1> linear{};
+            vec<T, N - 1> translation{};
+            for (std::size_t c = 0; c + 1 < N; ++c) {
+                for (std::size_t r = 0; r + 1 < N; ++r)
+                    linear[c][r] = a[c][r];
+                translation[c] = a[N - 1][c];
+            }
+            const auto inv = inverse(linear);
+            const auto t = -(inv * translation);
+            mat<T, N> out{};
+            for (std::size_t c = 0; c + 1 < N; ++c) {
+                for (std::size_t r = 0; r + 1 < N; ++r)
+                    out[c][r] = inv[c][r];
+                out[N - 1][c] = t[c];
+            }
+            out[N - 1][N - 1] = T(1);
+            return out;
+        }
+    }
     template <std::floating_point T> constexpr quat_t<T> inverse(quat_t<T> q) {
         return inverse_unchecked(q);
     }
@@ -2133,6 +2208,60 @@ namespace te::math {
             for (std::size_t i = 0; i < o.size(); ++i)
                 o[i] = T(detail::arithmetic_operand(x[i]) * detail::arithmetic_operand(y[i]) +
                          detail::arithmetic_operand(z[i]));
+        }
+        return true;
+    }
+    // Component-major batch normalization. Same normal-range contract as
+    // normalize_unchecked; corresponding planes may be exactly in-place.
+    template <std::floating_point T, std::size_t N>
+    constexpr bool normalize_batch(soa_view<const T, N> a, soa_view<T, N> out) {
+        if (!a.valid() || !out.valid() || a.size() != out.size())
+            return false;
+        const auto n = a.size();
+        if constexpr (N == 1) {
+            for (std::size_t i = 0; i < n; ++i)
+                out.planes[0][i] = std::copysign(T(1), a.planes[0][i]);
+        } else if constexpr (N == 2) {
+            const auto x = a.planes[0], y = a.planes[1];
+            auto ox = out.planes[0], oy = out.planes[1];
+            for (std::size_t i = 0; i < n; ++i) {
+                const T vx = x[i], vy = y[i];
+                const T r = T(1) / std::sqrt(vx * vx + vy * vy);
+                ox[i] = vx * r; oy[i] = vy * r;
+            }
+        } else if constexpr (N == 3 || N == 4) {
+            // Bounded scratch stays in L1 and separates reciprocal-length
+            // calculation from contiguous output streams.
+            constexpr std::size_t block_size = 128;
+            std::array<T, block_size> scale;
+            for (std::size_t base = 0; base < n; ) {
+                const auto count = std::min(block_size, n - base);
+                const auto x = a.planes[0].subspan(base, count);
+                const auto y = a.planes[1].subspan(base, count);
+                const auto z = a.planes[2].subspan(base, count);
+                if constexpr (N == 3) {
+                    for (std::size_t i = 0; i < count; ++i)
+                        scale[i] = T(1) / std::sqrt((x[i]*x[i]+y[i]*y[i])+z[i]*z[i]);
+                } else {
+                    const auto w = a.planes[3].subspan(base, count);
+                    for (std::size_t i = 0; i < count; ++i)
+                        scale[i] = T(1) / std::sqrt((x[i]*x[i]+y[i]*y[i])+(z[i]*z[i]+w[i]*w[i]));
+                }
+                for (std::size_t k = 0; k < N; ++k) {
+                    const auto p = a.planes[k].subspan(base, count);
+                    auto o = out.planes[k].subspan(base, count);
+                    for (std::size_t i = 0; i < count; ++i)
+                        o[i] = p[i] * scale[i];
+                }
+                base += count;
+            }
+        } else {
+            for (std::size_t i = 0; i < n; ++i) {
+                const auto v = generate<T, N>([&](auto k) { return a.planes[k][i]; });
+                const auto r = normalize_unchecked(v);
+                for (std::size_t k = 0; k < N; ++k)
+                    out.planes[k][i] = r[k];
+            }
         }
         return true;
     }
