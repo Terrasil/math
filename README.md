@@ -139,6 +139,6 @@ float alpha = v.a;
 
 This mode uses the GCC union-punning extension, not portable ISO C++. It replaces the accessor methods with direct fields, preserves the storage layout on tested targets, and does not allocate extra storage. Use canonical `x/y/z/w` members for constant evaluation. Do not access an inactive union member through a pointer or reference. For strictly conforming C++ use the default mode, which retains `r()`, `g()`, `b()`, `a()` and texture-coordinate accessors. See https://gcc.gnu.org/onlinedocs/gcc/Optimize-Options.html (`-fstrict-aliasing`).
 
-The 4x4 matrix product uses column-wise accumulation in the original left-to-right order. The matrix-vector product is unchanged.
+The 4x4 float matrix product explicitly assembles independent row components to help the compiler inline and vectorize the calculation, preserving the original left-to-right accumulation order. Other scalar types retain column-wise accumulation. The matrix-vector product is unchanged.
 
 Vector `operator+=` updates components directly using the same scalar arithmetic rules as `operator+`. The direct union alias mode is experimental: GCC 14.2 benchmarks exposed substantial regressions in vector normalization and quaternion rotation. Leave it disabled when prioritizing throughput. The default accessor mode is inline/constexpr and does not inherently introduce function-call overhead in optimized builds.

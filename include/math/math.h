@@ -640,11 +640,21 @@ namespace te::math {
     }
     template <scalar T> constexpr mat<T, 4> operator*(const mat<T, 4>& a, const mat<T, 4>& b) {
         const auto column = [&](const vec<T, 4>& v) {
-            auto r = a[0] * v.x;
-            r += a[1] * v.y;
-            r += a[2] * v.z;
-            r += a[3] * v.w;
-            return r;
+            if constexpr (std::same_as<T, float>) {
+                // Expose independent row computations to the vectorizer.
+                const auto row = [&](auto field) {
+                    return (((a[0].*field) * v.x + (a[1].*field) * v.y)
+                            + (a[2].*field) * v.z) + (a[3].*field) * v.w;
+                };
+                return vec<T, 4>{row(&vec<T, 4>::x), row(&vec<T, 4>::y),
+                                 row(&vec<T, 4>::z), row(&vec<T, 4>::w)};
+            } else {
+                auto r = a[0] * v.x;
+                r += a[1] * v.y;
+                r += a[2] * v.z;
+                r += a[3] * v.w;
+                return r;
+            }
         };
         return {column(b[0]), column(b[1]), column(b[2]), column(b[3])};
     }
