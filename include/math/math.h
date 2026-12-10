@@ -1214,6 +1214,22 @@ namespace te::math {
                             vec<T,4>{r0.z,r1.z,r2.z,r3.z},
                             vec<T,4>{-dot(b,t),dot(a,t),-dot(d,s),dot(c,s)}} * inv;
         }
+        // 2x2-block adjugate: factor products without requiring invertible subblocks.
+        template <std::floating_point T> TE_MATH_HOT_INLINE constexpr mat<T,2> adj2_block(const mat<T,2>& m) {
+            return {vec<T,2>{m[1].y,-m[0].y},vec<T,2>{-m[1].x,m[0].x}};
+        }
+        template <std::floating_point T> TE_MATH_HOT_INLINE constexpr mat<T,4> inverse4_block(const mat<T,4>& m) {
+            using V=vec<T,2>; using M=mat<T,2>;
+            const M a{V{m[0].x,m[0].y},V{m[1].x,m[1].y}}, b{V{m[2].x,m[2].y},V{m[3].x,m[3].y}},
+                    c{V{m[0].z,m[0].w},V{m[1].z,m[1].w}}, d{V{m[2].z,m[2].w},V{m[3].z,m[3].w}};
+            const T da=determinant(a),db=determinant(b),dc=determinant(c),dd=determinant(d);
+            const M p=adj2_block(a)*b,q=adj2_block(d)*c;
+            const M x=adj2_block(a*dd-b*q),y=adj2_block(c*db-d*adj2_block(p)),
+                    z=adj2_block(b*dc-a*adj2_block(q)),w=adj2_block(d*da-c*p);
+            const T tr=(p[0].x*q[0].x+p[1].x*q[0].y)+(p[0].y*q[1].x+p[1].y*q[1].y);
+            const T inv=T(1)/(da*dd+db*dc-tr);
+            return {vec<T,4>{x[0].x,x[0].y,z[0].x,z[0].y}*inv,vec<T,4>{x[1].x,x[1].y,z[1].x,z[1].y}*inv,vec<T,4>{y[0].x,y[0].y,w[0].x,w[0].y}*inv,vec<T,4>{y[1].x,y[1].y,w[1].x,w[1].y}*inv};
+        }
         // 3x3 adjugate: share cofactors with the determinant and scale by one reciprocal.
         template <std::floating_point T> TE_MATH_HOT_INLINE constexpr auto inverse3(const mat<T, 3>& a) {
             const T a00 = a[0].x, a01 = a[0].y, a02 = a[0].z;
@@ -1232,7 +1248,7 @@ namespace te::math {
     }
     template <std::floating_point T, std::size_t N> TE_MATH_HOT_INLINE constexpr mat<T, N> inverse_unchecked(const mat<T, N>& a) {
         if constexpr (N == 4) {
-            return detail::cofactor4<true>(a);
+            return detail::inverse4_block(a);
         } else if constexpr (N == 3) {
             return detail::inverse3(a);
         } else if constexpr (N == 2) {
@@ -1362,13 +1378,13 @@ namespace te::math {
         return {std::cos(h), axis.x * s, axis.y * s, axis.z * s};
     }
     template <std::floating_point T> TE_MATH_HOT_INLINE constexpr mat<T, 3> mat3_cast_unit(quat_t<T> q) {
-        // Unit quaternion: group products before the exact power-of-two scale.
-        const T xx=q.x*q.x, yy=q.y*q.y, zz=q.z*q.z, xy=q.x*q.y, xz=q.x*q.z,
-                yz=q.y*q.z, wx=q.w*q.x, wy=q.w*q.y, wz=q.w*q.z;
-        return {vec<T,3>{1-2*(yy+zz),2*(xy+wz),2*(xz-wy)},
-                vec<T,3>{2*(xy-wz),1-2*(xx+zz),2*(yz+wx)},
-                vec<T,3>{2*(xz+wy),2*(yz-wx),1-2*(xx+yy)}};
-
+        // Double the three imaginary components once; reuse their products in all nine entries.
+        const T x2=q.x+q.x,y2=q.y+q.y,z2=q.z+q.z;
+        const T xx=q.x*x2,yy=q.y*y2,zz=q.z*z2,xy=q.x*y2,xz=q.x*z2,
+                yz=q.y*z2,wx=q.w*x2,wy=q.w*y2,wz=q.w*z2;
+        return {vec<T,3>{1-(yy+zz),xy+wz,xz-wy},
+                vec<T,3>{xy-wz,1-(xx+zz),yz+wx},
+                vec<T,3>{xz+wy,yz-wx,1-(xx+yy)}};
     }
     template <std::floating_point T> constexpr mat<T, 4> trs_matrix(vec<T, 3> p, quat_t<T> q, vec<T, 3> s) {
         auto m = mat3_cast_unit(q);
@@ -2633,1343 +2649,519 @@ namespace te::math::colors {
         }
     }
     struct named_color { std::string_view name; color value; };
-    inline constexpr color ALICEBLUE = detail_palette::rgb8(240, 248, 255);
-    inline constexpr color ANTIQUEWHITE = detail_palette::rgb8(250, 235, 215);
-    inline constexpr color ANTIQUEWHITE1 = detail_palette::rgb8(255, 239, 219);
-    inline constexpr color ANTIQUEWHITE2 = detail_palette::rgb8(238, 223, 204);
-    inline constexpr color ANTIQUEWHITE3 = detail_palette::rgb8(205, 192, 176);
-    inline constexpr color ANTIQUEWHITE4 = detail_palette::rgb8(139, 131, 120);
-    inline constexpr color AQUA = detail_palette::rgb8(0, 255, 255);
+    inline constexpr color ALABASTER = detail_palette::rgb8(237, 234, 224);
+    inline constexpr color ALICE_BLUE = detail_palette::rgb8(240, 248, 255);
+    inline constexpr color ALMOND = detail_palette::rgb8(239, 222, 205);
+    inline constexpr color AMARANTH = detail_palette::rgb8(229, 43, 80);
+    inline constexpr color AMBER = detail_palette::rgb8(255, 191, 0);
+    inline constexpr color AMETHYST = detail_palette::rgb8(153, 102, 204);
+    inline constexpr color ANTIQUE_WHITE = detail_palette::rgb8(250, 235, 215);
+    inline constexpr color APRICOT = detail_palette::rgb8(251, 206, 177);
     inline constexpr color AQUAMARINE = detail_palette::rgb8(127, 255, 212);
-    inline constexpr color AQUAMARINE1 = detail_palette::rgb8(127, 255, 212);
-    inline constexpr color AQUAMARINE2 = detail_palette::rgb8(118, 238, 198);
-    inline constexpr color AQUAMARINE3 = detail_palette::rgb8(102, 205, 170);
-    inline constexpr color AQUAMARINE4 = detail_palette::rgb8(69, 139, 116);
+    inline constexpr color ASH_GRAY = detail_palette::rgb8(178, 190, 181);
     inline constexpr color AZURE = detail_palette::rgb8(240, 255, 255);
-    inline constexpr color AZURE1 = detail_palette::rgb8(240, 255, 255);
-    inline constexpr color AZURE2 = detail_palette::rgb8(224, 238, 238);
-    inline constexpr color AZURE3 = detail_palette::rgb8(193, 205, 205);
-    inline constexpr color AZURE4 = detail_palette::rgb8(131, 139, 139);
+    inline constexpr color BABY_BLUE = detail_palette::rgb8(137, 207, 240);
     inline constexpr color BEIGE = detail_palette::rgb8(245, 245, 220);
     inline constexpr color BISQUE = detail_palette::rgb8(255, 228, 196);
-    inline constexpr color BISQUE1 = detail_palette::rgb8(255, 228, 196);
-    inline constexpr color BISQUE2 = detail_palette::rgb8(238, 213, 183);
-    inline constexpr color BISQUE3 = detail_palette::rgb8(205, 183, 158);
-    inline constexpr color BISQUE4 = detail_palette::rgb8(139, 125, 107);
+    inline constexpr color BISTRE = detail_palette::rgb8(61, 43, 31);
     inline constexpr color BLACK = detail_palette::rgb8(0, 0, 0);
-    inline constexpr color BLANCHEDALMOND = detail_palette::rgb8(255, 235, 205);
+    inline constexpr color BLANCHED_ALMOND = detail_palette::rgb8(255, 235, 205);
     inline constexpr color BLUE = detail_palette::rgb8(0, 0, 255);
-    inline constexpr color BLUE1 = detail_palette::rgb8(0, 0, 255);
-    inline constexpr color BLUE2 = detail_palette::rgb8(0, 0, 238);
-    inline constexpr color BLUE3 = detail_palette::rgb8(0, 0, 205);
-    inline constexpr color BLUE4 = detail_palette::rgb8(0, 0, 139);
-    inline constexpr color BLUEVIOLET = detail_palette::rgb8(138, 43, 226);
+    inline constexpr color BLUE_VIOLET = detail_palette::rgb8(138, 43, 226);
+    inline constexpr color BONE = detail_palette::rgb8(227, 218, 201);
+    inline constexpr color BRASS = detail_palette::rgb8(181, 166, 66);
+    inline constexpr color BRICK_RED = detail_palette::rgb8(203, 65, 84);
+    inline constexpr color BRITISH_RACING_GREEN = detail_palette::rgb8(0, 66, 37);
+    inline constexpr color BRONZE = detail_palette::rgb8(205, 127, 50);
     inline constexpr color BROWN = detail_palette::rgb8(165, 42, 42);
-    inline constexpr color BROWN1 = detail_palette::rgb8(255, 64, 64);
-    inline constexpr color BROWN2 = detail_palette::rgb8(238, 59, 59);
-    inline constexpr color BROWN3 = detail_palette::rgb8(205, 51, 51);
-    inline constexpr color BROWN4 = detail_palette::rgb8(139, 35, 35);
+    inline constexpr color BURGUNDY = detail_palette::rgb8(128, 0, 32);
     inline constexpr color BURLYWOOD = detail_palette::rgb8(222, 184, 135);
-    inline constexpr color BURLYWOOD1 = detail_palette::rgb8(255, 211, 155);
-    inline constexpr color BURLYWOOD2 = detail_palette::rgb8(238, 197, 145);
-    inline constexpr color BURLYWOOD3 = detail_palette::rgb8(205, 170, 125);
-    inline constexpr color BURLYWOOD4 = detail_palette::rgb8(139, 115, 85);
-    inline constexpr color CADETBLUE = detail_palette::rgb8(95, 158, 160);
-    inline constexpr color CADETBLUE1 = detail_palette::rgb8(152, 245, 255);
-    inline constexpr color CADETBLUE2 = detail_palette::rgb8(142, 229, 238);
-    inline constexpr color CADETBLUE3 = detail_palette::rgb8(122, 197, 205);
-    inline constexpr color CADETBLUE4 = detail_palette::rgb8(83, 134, 139);
+    inline constexpr color BURNT_ORANGE = detail_palette::rgb8(204, 85, 0);
+    inline constexpr color BURNT_SIENNA = detail_palette::rgb8(233, 116, 81);
+    inline constexpr color BURNT_UMBER = detail_palette::rgb8(138, 51, 36);
+    inline constexpr color CADET_BLUE = detail_palette::rgb8(95, 158, 160);
+    inline constexpr color CAMEL = detail_palette::rgb8(193, 154, 107);
+    inline constexpr color CANARY_YELLOW = detail_palette::rgb8(255, 239, 0);
+    inline constexpr color CARMINE = detail_palette::rgb8(150, 0, 24);
+    inline constexpr color CARROT_ORANGE = detail_palette::rgb8(237, 145, 33);
+    inline constexpr color CELADON = detail_palette::rgb8(172, 225, 175);
+    inline constexpr color CERULEAN = detail_palette::rgb8(0, 123, 167);
+    inline constexpr color CHAMPAGNE = detail_palette::rgb8(247, 231, 206);
+    inline constexpr color CHARCOAL = detail_palette::rgb8(54, 69, 79);
     inline constexpr color CHARTREUSE = detail_palette::rgb8(127, 255, 0);
-    inline constexpr color CHARTREUSE1 = detail_palette::rgb8(127, 255, 0);
-    inline constexpr color CHARTREUSE2 = detail_palette::rgb8(118, 238, 0);
-    inline constexpr color CHARTREUSE3 = detail_palette::rgb8(102, 205, 0);
-    inline constexpr color CHARTREUSE4 = detail_palette::rgb8(69, 139, 0);
+    inline constexpr color CHESTNUT = detail_palette::rgb8(149, 69, 53);
     inline constexpr color CHOCOLATE = detail_palette::rgb8(210, 105, 30);
-    inline constexpr color CHOCOLATE1 = detail_palette::rgb8(255, 127, 36);
-    inline constexpr color CHOCOLATE2 = detail_palette::rgb8(238, 118, 33);
-    inline constexpr color CHOCOLATE3 = detail_palette::rgb8(205, 102, 29);
-    inline constexpr color CHOCOLATE4 = detail_palette::rgb8(139, 69, 19);
+    inline constexpr color COBALT = detail_palette::rgb8(0, 71, 171);
+    inline constexpr color COFFEE = detail_palette::rgb8(111, 78, 55);
+    inline constexpr color COPPER = detail_palette::rgb8(184, 115, 51);
     inline constexpr color CORAL = detail_palette::rgb8(255, 127, 80);
-    inline constexpr color CORAL1 = detail_palette::rgb8(255, 114, 86);
-    inline constexpr color CORAL2 = detail_palette::rgb8(238, 106, 80);
-    inline constexpr color CORAL3 = detail_palette::rgb8(205, 91, 69);
-    inline constexpr color CORAL4 = detail_palette::rgb8(139, 62, 47);
-    inline constexpr color CORNFLOWERBLUE = detail_palette::rgb8(100, 149, 237);
+    inline constexpr color CORNFLOWER_BLUE = detail_palette::rgb8(100, 149, 237);
     inline constexpr color CORNSILK = detail_palette::rgb8(255, 248, 220);
-    inline constexpr color CORNSILK1 = detail_palette::rgb8(255, 248, 220);
-    inline constexpr color CORNSILK2 = detail_palette::rgb8(238, 232, 205);
-    inline constexpr color CORNSILK3 = detail_palette::rgb8(205, 200, 177);
-    inline constexpr color CORNSILK4 = detail_palette::rgb8(139, 136, 120);
+    inline constexpr color COTTON_CANDY = detail_palette::rgb8(255, 188, 217);
+    inline constexpr color CREAM = detail_palette::rgb8(255, 253, 208);
     inline constexpr color CRIMSON = detail_palette::rgb8(220, 20, 60);
     inline constexpr color CYAN = detail_palette::rgb8(0, 255, 255);
-    inline constexpr color CYAN1 = detail_palette::rgb8(0, 255, 255);
-    inline constexpr color CYAN2 = detail_palette::rgb8(0, 238, 238);
-    inline constexpr color CYAN3 = detail_palette::rgb8(0, 205, 205);
-    inline constexpr color CYAN4 = detail_palette::rgb8(0, 139, 139);
-    inline constexpr color DARKBLUE = detail_palette::rgb8(0, 0, 139);
-    inline constexpr color DARKCYAN = detail_palette::rgb8(0, 139, 139);
-    inline constexpr color DARKGOLDENROD = detail_palette::rgb8(184, 134, 11);
-    inline constexpr color DARKGOLDENROD1 = detail_palette::rgb8(255, 185, 15);
-    inline constexpr color DARKGOLDENROD2 = detail_palette::rgb8(238, 173, 14);
-    inline constexpr color DARKGOLDENROD3 = detail_palette::rgb8(205, 149, 12);
-    inline constexpr color DARKGOLDENROD4 = detail_palette::rgb8(139, 101, 8);
-    inline constexpr color DARKGRAY = detail_palette::rgb8(169, 169, 169);
-    inline constexpr color DARKGREEN = detail_palette::rgb8(0, 100, 0);
-    inline constexpr color DARKGREY = detail_palette::rgb8(169, 169, 169);
-    inline constexpr color DARKKHAKI = detail_palette::rgb8(189, 183, 107);
-    inline constexpr color DARKMAGENTA = detail_palette::rgb8(139, 0, 139);
-    inline constexpr color DARKOLIVEGREEN = detail_palette::rgb8(85, 107, 47);
-    inline constexpr color DARKOLIVEGREEN1 = detail_palette::rgb8(202, 255, 112);
-    inline constexpr color DARKOLIVEGREEN2 = detail_palette::rgb8(188, 238, 104);
-    inline constexpr color DARKOLIVEGREEN3 = detail_palette::rgb8(162, 205, 90);
-    inline constexpr color DARKOLIVEGREEN4 = detail_palette::rgb8(110, 139, 61);
-    inline constexpr color DARKORANGE = detail_palette::rgb8(255, 140, 0);
-    inline constexpr color DARKORANGE1 = detail_palette::rgb8(255, 127, 0);
-    inline constexpr color DARKORANGE2 = detail_palette::rgb8(238, 118, 0);
-    inline constexpr color DARKORANGE3 = detail_palette::rgb8(205, 102, 0);
-    inline constexpr color DARKORANGE4 = detail_palette::rgb8(139, 69, 0);
-    inline constexpr color DARKORCHID = detail_palette::rgb8(153, 50, 204);
-    inline constexpr color DARKORCHID1 = detail_palette::rgb8(191, 62, 255);
-    inline constexpr color DARKORCHID2 = detail_palette::rgb8(178, 58, 238);
-    inline constexpr color DARKORCHID3 = detail_palette::rgb8(154, 50, 205);
-    inline constexpr color DARKORCHID4 = detail_palette::rgb8(104, 34, 139);
-    inline constexpr color DARKRED = detail_palette::rgb8(139, 0, 0);
-    inline constexpr color DARKSALMON = detail_palette::rgb8(233, 150, 122);
-    inline constexpr color DARKSEAGREEN = detail_palette::rgb8(143, 188, 143);
-    inline constexpr color DARKSEAGREEN1 = detail_palette::rgb8(193, 255, 193);
-    inline constexpr color DARKSEAGREEN2 = detail_palette::rgb8(180, 238, 180);
-    inline constexpr color DARKSEAGREEN3 = detail_palette::rgb8(155, 205, 155);
-    inline constexpr color DARKSEAGREEN4 = detail_palette::rgb8(105, 139, 105);
-    inline constexpr color DARKSLATEBLUE = detail_palette::rgb8(72, 61, 139);
-    inline constexpr color DARKSLATEGRAY = detail_palette::rgb8(47, 79, 79);
-    inline constexpr color DARKSLATEGRAY1 = detail_palette::rgb8(151, 255, 255);
-    inline constexpr color DARKSLATEGRAY2 = detail_palette::rgb8(141, 238, 238);
-    inline constexpr color DARKSLATEGRAY3 = detail_palette::rgb8(121, 205, 205);
-    inline constexpr color DARKSLATEGRAY4 = detail_palette::rgb8(82, 139, 139);
-    inline constexpr color DARKSLATEGREY = detail_palette::rgb8(47, 79, 79);
-    inline constexpr color DARKTURQUOISE = detail_palette::rgb8(0, 206, 209);
-    inline constexpr color DARKVIOLET = detail_palette::rgb8(148, 0, 211);
-    inline constexpr color DEBIANRED = detail_palette::rgb8(215, 7, 81);
-    inline constexpr color DEEPPINK = detail_palette::rgb8(255, 20, 147);
-    inline constexpr color DEEPPINK1 = detail_palette::rgb8(255, 20, 147);
-    inline constexpr color DEEPPINK2 = detail_palette::rgb8(238, 18, 137);
-    inline constexpr color DEEPPINK3 = detail_palette::rgb8(205, 16, 118);
-    inline constexpr color DEEPPINK4 = detail_palette::rgb8(139, 10, 80);
-    inline constexpr color DEEPSKYBLUE = detail_palette::rgb8(0, 191, 255);
-    inline constexpr color DEEPSKYBLUE1 = detail_palette::rgb8(0, 191, 255);
-    inline constexpr color DEEPSKYBLUE2 = detail_palette::rgb8(0, 178, 238);
-    inline constexpr color DEEPSKYBLUE3 = detail_palette::rgb8(0, 154, 205);
-    inline constexpr color DEEPSKYBLUE4 = detail_palette::rgb8(0, 104, 139);
-    inline constexpr color DIMGRAY = detail_palette::rgb8(105, 105, 105);
-    inline constexpr color DIMGREY = detail_palette::rgb8(105, 105, 105);
-    inline constexpr color DODGERBLUE = detail_palette::rgb8(30, 144, 255);
-    inline constexpr color DODGERBLUE1 = detail_palette::rgb8(30, 144, 255);
-    inline constexpr color DODGERBLUE2 = detail_palette::rgb8(28, 134, 238);
-    inline constexpr color DODGERBLUE3 = detail_palette::rgb8(24, 116, 205);
-    inline constexpr color DODGERBLUE4 = detail_palette::rgb8(16, 78, 139);
+    inline constexpr color DARK_BLUE = detail_palette::rgb8(0, 0, 139);
+    inline constexpr color DARK_CYAN = detail_palette::rgb8(0, 139, 139);
+    inline constexpr color DARK_GOLDENROD = detail_palette::rgb8(184, 134, 11);
+    inline constexpr color DARK_GRAY = detail_palette::rgb8(169, 169, 169);
+    inline constexpr color DARK_GREEN = detail_palette::rgb8(0, 100, 0);
+    inline constexpr color DARK_KHAKI = detail_palette::rgb8(189, 183, 107);
+    inline constexpr color DARK_MAGENTA = detail_palette::rgb8(139, 0, 139);
+    inline constexpr color DARK_OLIVE_GREEN = detail_palette::rgb8(85, 107, 47);
+    inline constexpr color DARK_ORANGE = detail_palette::rgb8(255, 140, 0);
+    inline constexpr color DARK_ORCHID = detail_palette::rgb8(153, 50, 204);
+    inline constexpr color DARK_RED = detail_palette::rgb8(139, 0, 0);
+    inline constexpr color DARK_SALMON = detail_palette::rgb8(233, 150, 122);
+    inline constexpr color DARK_SEA_GREEN = detail_palette::rgb8(143, 188, 143);
+    inline constexpr color DARK_SLATE_BLUE = detail_palette::rgb8(72, 61, 139);
+    inline constexpr color DARK_SLATE_GRAY = detail_palette::rgb8(47, 79, 79);
+    inline constexpr color DARK_TURQUOISE = detail_palette::rgb8(0, 206, 209);
+    inline constexpr color DARK_VIOLET = detail_palette::rgb8(148, 0, 211);
+    inline constexpr color DEBIAN_RED = detail_palette::rgb8(215, 7, 81);
+    inline constexpr color DEEP_PINK = detail_palette::rgb8(255, 20, 147);
+    inline constexpr color DEEP_SKY_BLUE = detail_palette::rgb8(0, 191, 255);
+    inline constexpr color DENIM = detail_palette::rgb8(21, 96, 189);
+    inline constexpr color DESERT_SAND = detail_palette::rgb8(237, 201, 175);
+    inline constexpr color DIM_GRAY = detail_palette::rgb8(105, 105, 105);
+    inline constexpr color DODGER_BLUE = detail_palette::rgb8(30, 144, 255);
+    inline constexpr color DUSTY_ROSE = detail_palette::rgb8(192, 128, 129);
+    inline constexpr color EBONY = detail_palette::rgb8(85, 93, 80);
+    inline constexpr color EGGSHELL = detail_palette::rgb8(240, 234, 214);
+    inline constexpr color EGYPTIAN_BLUE = detail_palette::rgb8(16, 52, 166);
+    inline constexpr color ELECTRIC_BLUE = detail_palette::rgb8(125, 249, 255);
+    inline constexpr color ELECTRIC_GREEN = detail_palette::rgb8(57, 255, 20);
+    inline constexpr color ELECTRIC_INDIGO = detail_palette::rgb8(111, 0, 255);
+    inline constexpr color EMERALD = detail_palette::rgb8(80, 200, 120);
+    inline constexpr color FERN_GREEN = detail_palette::rgb8(79, 121, 66);
     inline constexpr color FIREBRICK = detail_palette::rgb8(178, 34, 34);
-    inline constexpr color FIREBRICK1 = detail_palette::rgb8(255, 48, 48);
-    inline constexpr color FIREBRICK2 = detail_palette::rgb8(238, 44, 44);
-    inline constexpr color FIREBRICK3 = detail_palette::rgb8(205, 38, 38);
-    inline constexpr color FIREBRICK4 = detail_palette::rgb8(139, 26, 26);
-    inline constexpr color FLORALWHITE = detail_palette::rgb8(255, 250, 240);
-    inline constexpr color FORESTGREEN = detail_palette::rgb8(34, 139, 34);
-    inline constexpr color FUCHSIA = detail_palette::rgb8(255, 0, 255);
+    inline constexpr color FLAX = detail_palette::rgb8(238, 220, 130);
+    inline constexpr color FLORAL_WHITE = detail_palette::rgb8(255, 250, 240);
+    inline constexpr color FOREST_GREEN = detail_palette::rgb8(34, 139, 34);
+    inline constexpr color FRENCH_ROSE = detail_palette::rgb8(246, 74, 138);
     inline constexpr color GAINSBORO = detail_palette::rgb8(220, 220, 220);
-    inline constexpr color GHOSTWHITE = detail_palette::rgb8(248, 248, 255);
+    inline constexpr color GHOST_WHITE = detail_palette::rgb8(248, 248, 255);
+    inline constexpr color GLAUCOUS = detail_palette::rgb8(96, 130, 182);
     inline constexpr color GOLD = detail_palette::rgb8(255, 215, 0);
-    inline constexpr color GOLD1 = detail_palette::rgb8(255, 215, 0);
-    inline constexpr color GOLD2 = detail_palette::rgb8(238, 201, 0);
-    inline constexpr color GOLD3 = detail_palette::rgb8(205, 173, 0);
-    inline constexpr color GOLD4 = detail_palette::rgb8(139, 117, 0);
     inline constexpr color GOLDENROD = detail_palette::rgb8(218, 165, 32);
-    inline constexpr color GOLDENROD1 = detail_palette::rgb8(255, 193, 37);
-    inline constexpr color GOLDENROD2 = detail_palette::rgb8(238, 180, 34);
-    inline constexpr color GOLDENROD3 = detail_palette::rgb8(205, 155, 29);
-    inline constexpr color GOLDENROD4 = detail_palette::rgb8(139, 105, 20);
-    inline constexpr color GRAY = detail_palette::rgb8(128, 128, 128);
-    inline constexpr color GRAY0 = detail_palette::rgb8(0, 0, 0);
-    inline constexpr color GRAY1 = detail_palette::rgb8(3, 3, 3);
-    inline constexpr color GRAY10 = detail_palette::rgb8(26, 26, 26);
-    inline constexpr color GRAY100 = detail_palette::rgb8(255, 255, 255);
-    inline constexpr color GRAY11 = detail_palette::rgb8(28, 28, 28);
-    inline constexpr color GRAY12 = detail_palette::rgb8(31, 31, 31);
-    inline constexpr color GRAY13 = detail_palette::rgb8(33, 33, 33);
-    inline constexpr color GRAY14 = detail_palette::rgb8(36, 36, 36);
-    inline constexpr color GRAY15 = detail_palette::rgb8(38, 38, 38);
-    inline constexpr color GRAY16 = detail_palette::rgb8(41, 41, 41);
-    inline constexpr color GRAY17 = detail_palette::rgb8(43, 43, 43);
-    inline constexpr color GRAY18 = detail_palette::rgb8(46, 46, 46);
-    inline constexpr color GRAY19 = detail_palette::rgb8(48, 48, 48);
-    inline constexpr color GRAY2 = detail_palette::rgb8(5, 5, 5);
-    inline constexpr color GRAY20 = detail_palette::rgb8(51, 51, 51);
-    inline constexpr color GRAY21 = detail_palette::rgb8(54, 54, 54);
-    inline constexpr color GRAY22 = detail_palette::rgb8(56, 56, 56);
-    inline constexpr color GRAY23 = detail_palette::rgb8(59, 59, 59);
-    inline constexpr color GRAY24 = detail_palette::rgb8(61, 61, 61);
-    inline constexpr color GRAY25 = detail_palette::rgb8(64, 64, 64);
-    inline constexpr color GRAY26 = detail_palette::rgb8(66, 66, 66);
-    inline constexpr color GRAY27 = detail_palette::rgb8(69, 69, 69);
-    inline constexpr color GRAY28 = detail_palette::rgb8(71, 71, 71);
-    inline constexpr color GRAY29 = detail_palette::rgb8(74, 74, 74);
-    inline constexpr color GRAY3 = detail_palette::rgb8(8, 8, 8);
-    inline constexpr color GRAY30 = detail_palette::rgb8(77, 77, 77);
-    inline constexpr color GRAY31 = detail_palette::rgb8(79, 79, 79);
-    inline constexpr color GRAY32 = detail_palette::rgb8(82, 82, 82);
-    inline constexpr color GRAY33 = detail_palette::rgb8(84, 84, 84);
-    inline constexpr color GRAY34 = detail_palette::rgb8(87, 87, 87);
-    inline constexpr color GRAY35 = detail_palette::rgb8(89, 89, 89);
-    inline constexpr color GRAY36 = detail_palette::rgb8(92, 92, 92);
-    inline constexpr color GRAY37 = detail_palette::rgb8(94, 94, 94);
-    inline constexpr color GRAY38 = detail_palette::rgb8(97, 97, 97);
-    inline constexpr color GRAY39 = detail_palette::rgb8(99, 99, 99);
-    inline constexpr color GRAY4 = detail_palette::rgb8(10, 10, 10);
-    inline constexpr color GRAY40 = detail_palette::rgb8(102, 102, 102);
-    inline constexpr color GRAY41 = detail_palette::rgb8(105, 105, 105);
-    inline constexpr color GRAY42 = detail_palette::rgb8(107, 107, 107);
-    inline constexpr color GRAY43 = detail_palette::rgb8(110, 110, 110);
-    inline constexpr color GRAY44 = detail_palette::rgb8(112, 112, 112);
-    inline constexpr color GRAY45 = detail_palette::rgb8(115, 115, 115);
-    inline constexpr color GRAY46 = detail_palette::rgb8(117, 117, 117);
-    inline constexpr color GRAY47 = detail_palette::rgb8(120, 120, 120);
-    inline constexpr color GRAY48 = detail_palette::rgb8(122, 122, 122);
-    inline constexpr color GRAY49 = detail_palette::rgb8(125, 125, 125);
-    inline constexpr color GRAY5 = detail_palette::rgb8(13, 13, 13);
-    inline constexpr color GRAY50 = detail_palette::rgb8(127, 127, 127);
-    inline constexpr color GRAY51 = detail_palette::rgb8(130, 130, 130);
-    inline constexpr color GRAY52 = detail_palette::rgb8(133, 133, 133);
-    inline constexpr color GRAY53 = detail_palette::rgb8(135, 135, 135);
-    inline constexpr color GRAY54 = detail_palette::rgb8(138, 138, 138);
-    inline constexpr color GRAY55 = detail_palette::rgb8(140, 140, 140);
-    inline constexpr color GRAY56 = detail_palette::rgb8(143, 143, 143);
-    inline constexpr color GRAY57 = detail_palette::rgb8(145, 145, 145);
-    inline constexpr color GRAY58 = detail_palette::rgb8(148, 148, 148);
-    inline constexpr color GRAY59 = detail_palette::rgb8(150, 150, 150);
-    inline constexpr color GRAY6 = detail_palette::rgb8(15, 15, 15);
-    inline constexpr color GRAY60 = detail_palette::rgb8(153, 153, 153);
-    inline constexpr color GRAY61 = detail_palette::rgb8(156, 156, 156);
-    inline constexpr color GRAY62 = detail_palette::rgb8(158, 158, 158);
-    inline constexpr color GRAY63 = detail_palette::rgb8(161, 161, 161);
-    inline constexpr color GRAY64 = detail_palette::rgb8(163, 163, 163);
-    inline constexpr color GRAY65 = detail_palette::rgb8(166, 166, 166);
-    inline constexpr color GRAY66 = detail_palette::rgb8(168, 168, 168);
-    inline constexpr color GRAY67 = detail_palette::rgb8(171, 171, 171);
-    inline constexpr color GRAY68 = detail_palette::rgb8(173, 173, 173);
-    inline constexpr color GRAY69 = detail_palette::rgb8(176, 176, 176);
-    inline constexpr color GRAY7 = detail_palette::rgb8(18, 18, 18);
-    inline constexpr color GRAY70 = detail_palette::rgb8(179, 179, 179);
-    inline constexpr color GRAY71 = detail_palette::rgb8(181, 181, 181);
-    inline constexpr color GRAY72 = detail_palette::rgb8(184, 184, 184);
-    inline constexpr color GRAY73 = detail_palette::rgb8(186, 186, 186);
-    inline constexpr color GRAY74 = detail_palette::rgb8(189, 189, 189);
-    inline constexpr color GRAY75 = detail_palette::rgb8(191, 191, 191);
-    inline constexpr color GRAY76 = detail_palette::rgb8(194, 194, 194);
-    inline constexpr color GRAY77 = detail_palette::rgb8(196, 196, 196);
-    inline constexpr color GRAY78 = detail_palette::rgb8(199, 199, 199);
-    inline constexpr color GRAY79 = detail_palette::rgb8(201, 201, 201);
-    inline constexpr color GRAY8 = detail_palette::rgb8(20, 20, 20);
-    inline constexpr color GRAY80 = detail_palette::rgb8(204, 204, 204);
-    inline constexpr color GRAY81 = detail_palette::rgb8(207, 207, 207);
-    inline constexpr color GRAY82 = detail_palette::rgb8(209, 209, 209);
-    inline constexpr color GRAY83 = detail_palette::rgb8(212, 212, 212);
-    inline constexpr color GRAY84 = detail_palette::rgb8(214, 214, 214);
-    inline constexpr color GRAY85 = detail_palette::rgb8(217, 217, 217);
-    inline constexpr color GRAY86 = detail_palette::rgb8(219, 219, 219);
-    inline constexpr color GRAY87 = detail_palette::rgb8(222, 222, 222);
-    inline constexpr color GRAY88 = detail_palette::rgb8(224, 224, 224);
-    inline constexpr color GRAY89 = detail_palette::rgb8(227, 227, 227);
-    inline constexpr color GRAY9 = detail_palette::rgb8(23, 23, 23);
-    inline constexpr color GRAY90 = detail_palette::rgb8(229, 229, 229);
-    inline constexpr color GRAY91 = detail_palette::rgb8(232, 232, 232);
-    inline constexpr color GRAY92 = detail_palette::rgb8(235, 235, 235);
-    inline constexpr color GRAY93 = detail_palette::rgb8(237, 237, 237);
-    inline constexpr color GRAY94 = detail_palette::rgb8(240, 240, 240);
-    inline constexpr color GRAY95 = detail_palette::rgb8(242, 242, 242);
-    inline constexpr color GRAY96 = detail_palette::rgb8(245, 245, 245);
-    inline constexpr color GRAY97 = detail_palette::rgb8(247, 247, 247);
-    inline constexpr color GRAY98 = detail_palette::rgb8(250, 250, 250);
-    inline constexpr color GRAY99 = detail_palette::rgb8(252, 252, 252);
-    inline constexpr color GREEN = detail_palette::rgb8(0, 128, 0);
-    inline constexpr color GREEN1 = detail_palette::rgb8(0, 255, 0);
-    inline constexpr color GREEN2 = detail_palette::rgb8(0, 238, 0);
-    inline constexpr color GREEN3 = detail_palette::rgb8(0, 205, 0);
-    inline constexpr color GREEN4 = detail_palette::rgb8(0, 139, 0);
-    inline constexpr color GREENYELLOW = detail_palette::rgb8(173, 255, 47);
-    inline constexpr color GREY = detail_palette::rgb8(128, 128, 128);
-    inline constexpr color GREY0 = detail_palette::rgb8(0, 0, 0);
-    inline constexpr color GREY1 = detail_palette::rgb8(3, 3, 3);
-    inline constexpr color GREY10 = detail_palette::rgb8(26, 26, 26);
-    inline constexpr color GREY100 = detail_palette::rgb8(255, 255, 255);
-    inline constexpr color GREY11 = detail_palette::rgb8(28, 28, 28);
-    inline constexpr color GREY12 = detail_palette::rgb8(31, 31, 31);
-    inline constexpr color GREY13 = detail_palette::rgb8(33, 33, 33);
-    inline constexpr color GREY14 = detail_palette::rgb8(36, 36, 36);
-    inline constexpr color GREY15 = detail_palette::rgb8(38, 38, 38);
-    inline constexpr color GREY16 = detail_palette::rgb8(41, 41, 41);
-    inline constexpr color GREY17 = detail_palette::rgb8(43, 43, 43);
-    inline constexpr color GREY18 = detail_palette::rgb8(46, 46, 46);
-    inline constexpr color GREY19 = detail_palette::rgb8(48, 48, 48);
-    inline constexpr color GREY2 = detail_palette::rgb8(5, 5, 5);
-    inline constexpr color GREY20 = detail_palette::rgb8(51, 51, 51);
-    inline constexpr color GREY21 = detail_palette::rgb8(54, 54, 54);
-    inline constexpr color GREY22 = detail_palette::rgb8(56, 56, 56);
-    inline constexpr color GREY23 = detail_palette::rgb8(59, 59, 59);
-    inline constexpr color GREY24 = detail_palette::rgb8(61, 61, 61);
-    inline constexpr color GREY25 = detail_palette::rgb8(64, 64, 64);
-    inline constexpr color GREY26 = detail_palette::rgb8(66, 66, 66);
-    inline constexpr color GREY27 = detail_palette::rgb8(69, 69, 69);
-    inline constexpr color GREY28 = detail_palette::rgb8(71, 71, 71);
-    inline constexpr color GREY29 = detail_palette::rgb8(74, 74, 74);
-    inline constexpr color GREY3 = detail_palette::rgb8(8, 8, 8);
-    inline constexpr color GREY30 = detail_palette::rgb8(77, 77, 77);
-    inline constexpr color GREY31 = detail_palette::rgb8(79, 79, 79);
-    inline constexpr color GREY32 = detail_palette::rgb8(82, 82, 82);
-    inline constexpr color GREY33 = detail_palette::rgb8(84, 84, 84);
-    inline constexpr color GREY34 = detail_palette::rgb8(87, 87, 87);
-    inline constexpr color GREY35 = detail_palette::rgb8(89, 89, 89);
-    inline constexpr color GREY36 = detail_palette::rgb8(92, 92, 92);
-    inline constexpr color GREY37 = detail_palette::rgb8(94, 94, 94);
-    inline constexpr color GREY38 = detail_palette::rgb8(97, 97, 97);
-    inline constexpr color GREY39 = detail_palette::rgb8(99, 99, 99);
-    inline constexpr color GREY4 = detail_palette::rgb8(10, 10, 10);
-    inline constexpr color GREY40 = detail_palette::rgb8(102, 102, 102);
-    inline constexpr color GREY41 = detail_palette::rgb8(105, 105, 105);
-    inline constexpr color GREY42 = detail_palette::rgb8(107, 107, 107);
-    inline constexpr color GREY43 = detail_palette::rgb8(110, 110, 110);
-    inline constexpr color GREY44 = detail_palette::rgb8(112, 112, 112);
-    inline constexpr color GREY45 = detail_palette::rgb8(115, 115, 115);
-    inline constexpr color GREY46 = detail_palette::rgb8(117, 117, 117);
-    inline constexpr color GREY47 = detail_palette::rgb8(120, 120, 120);
-    inline constexpr color GREY48 = detail_palette::rgb8(122, 122, 122);
-    inline constexpr color GREY49 = detail_palette::rgb8(125, 125, 125);
-    inline constexpr color GREY5 = detail_palette::rgb8(13, 13, 13);
-    inline constexpr color GREY50 = detail_palette::rgb8(127, 127, 127);
-    inline constexpr color GREY51 = detail_palette::rgb8(130, 130, 130);
-    inline constexpr color GREY52 = detail_palette::rgb8(133, 133, 133);
-    inline constexpr color GREY53 = detail_palette::rgb8(135, 135, 135);
-    inline constexpr color GREY54 = detail_palette::rgb8(138, 138, 138);
-    inline constexpr color GREY55 = detail_palette::rgb8(140, 140, 140);
-    inline constexpr color GREY56 = detail_palette::rgb8(143, 143, 143);
-    inline constexpr color GREY57 = detail_palette::rgb8(145, 145, 145);
-    inline constexpr color GREY58 = detail_palette::rgb8(148, 148, 148);
-    inline constexpr color GREY59 = detail_palette::rgb8(150, 150, 150);
-    inline constexpr color GREY6 = detail_palette::rgb8(15, 15, 15);
-    inline constexpr color GREY60 = detail_palette::rgb8(153, 153, 153);
-    inline constexpr color GREY61 = detail_palette::rgb8(156, 156, 156);
-    inline constexpr color GREY62 = detail_palette::rgb8(158, 158, 158);
-    inline constexpr color GREY63 = detail_palette::rgb8(161, 161, 161);
-    inline constexpr color GREY64 = detail_palette::rgb8(163, 163, 163);
-    inline constexpr color GREY65 = detail_palette::rgb8(166, 166, 166);
-    inline constexpr color GREY66 = detail_palette::rgb8(168, 168, 168);
-    inline constexpr color GREY67 = detail_palette::rgb8(171, 171, 171);
-    inline constexpr color GREY68 = detail_palette::rgb8(173, 173, 173);
-    inline constexpr color GREY69 = detail_palette::rgb8(176, 176, 176);
-    inline constexpr color GREY7 = detail_palette::rgb8(18, 18, 18);
-    inline constexpr color GREY70 = detail_palette::rgb8(179, 179, 179);
-    inline constexpr color GREY71 = detail_palette::rgb8(181, 181, 181);
-    inline constexpr color GREY72 = detail_palette::rgb8(184, 184, 184);
-    inline constexpr color GREY73 = detail_palette::rgb8(186, 186, 186);
-    inline constexpr color GREY74 = detail_palette::rgb8(189, 189, 189);
-    inline constexpr color GREY75 = detail_palette::rgb8(191, 191, 191);
-    inline constexpr color GREY76 = detail_palette::rgb8(194, 194, 194);
-    inline constexpr color GREY77 = detail_palette::rgb8(196, 196, 196);
-    inline constexpr color GREY78 = detail_palette::rgb8(199, 199, 199);
-    inline constexpr color GREY79 = detail_palette::rgb8(201, 201, 201);
-    inline constexpr color GREY8 = detail_palette::rgb8(20, 20, 20);
-    inline constexpr color GREY80 = detail_palette::rgb8(204, 204, 204);
-    inline constexpr color GREY81 = detail_palette::rgb8(207, 207, 207);
-    inline constexpr color GREY82 = detail_palette::rgb8(209, 209, 209);
-    inline constexpr color GREY83 = detail_palette::rgb8(212, 212, 212);
-    inline constexpr color GREY84 = detail_palette::rgb8(214, 214, 214);
-    inline constexpr color GREY85 = detail_palette::rgb8(217, 217, 217);
-    inline constexpr color GREY86 = detail_palette::rgb8(219, 219, 219);
-    inline constexpr color GREY87 = detail_palette::rgb8(222, 222, 222);
-    inline constexpr color GREY88 = detail_palette::rgb8(224, 224, 224);
-    inline constexpr color GREY89 = detail_palette::rgb8(227, 227, 227);
-    inline constexpr color GREY9 = detail_palette::rgb8(23, 23, 23);
-    inline constexpr color GREY90 = detail_palette::rgb8(229, 229, 229);
-    inline constexpr color GREY91 = detail_palette::rgb8(232, 232, 232);
-    inline constexpr color GREY92 = detail_palette::rgb8(235, 235, 235);
-    inline constexpr color GREY93 = detail_palette::rgb8(237, 237, 237);
-    inline constexpr color GREY94 = detail_palette::rgb8(240, 240, 240);
-    inline constexpr color GREY95 = detail_palette::rgb8(242, 242, 242);
-    inline constexpr color GREY96 = detail_palette::rgb8(245, 245, 245);
-    inline constexpr color GREY97 = detail_palette::rgb8(247, 247, 247);
-    inline constexpr color GREY98 = detail_palette::rgb8(250, 250, 250);
-    inline constexpr color GREY99 = detail_palette::rgb8(252, 252, 252);
+    inline constexpr color GOLDEN_BROWN = detail_palette::rgb8(153, 101, 21);
+    inline constexpr color GRAPHITE = detail_palette::rgb8(56, 52, 40);
+    inline constexpr color GRAY = detail_palette::rgb8(190, 190, 190);
+    inline constexpr color GREEN = detail_palette::rgb8(0, 255, 0);
+    inline constexpr color GREEN_YELLOW = detail_palette::rgb8(173, 255, 47);
+    inline constexpr color GUNMETAL = detail_palette::rgb8(42, 52, 57);
+    inline constexpr color HARVEST_GOLD = detail_palette::rgb8(218, 145, 0);
+    inline constexpr color HELIOTROPE = detail_palette::rgb8(223, 115, 255);
     inline constexpr color HONEYDEW = detail_palette::rgb8(240, 255, 240);
-    inline constexpr color HONEYDEW1 = detail_palette::rgb8(240, 255, 240);
-    inline constexpr color HONEYDEW2 = detail_palette::rgb8(224, 238, 224);
-    inline constexpr color HONEYDEW3 = detail_palette::rgb8(193, 205, 193);
-    inline constexpr color HONEYDEW4 = detail_palette::rgb8(131, 139, 131);
-    inline constexpr color HOTPINK = detail_palette::rgb8(255, 105, 180);
-    inline constexpr color HOTPINK1 = detail_palette::rgb8(255, 110, 180);
-    inline constexpr color HOTPINK2 = detail_palette::rgb8(238, 106, 167);
-    inline constexpr color HOTPINK3 = detail_palette::rgb8(205, 96, 144);
-    inline constexpr color HOTPINK4 = detail_palette::rgb8(139, 58, 98);
-    inline constexpr color INDIANRED = detail_palette::rgb8(205, 92, 92);
-    inline constexpr color INDIANRED1 = detail_palette::rgb8(255, 106, 106);
-    inline constexpr color INDIANRED2 = detail_palette::rgb8(238, 99, 99);
-    inline constexpr color INDIANRED3 = detail_palette::rgb8(205, 85, 85);
-    inline constexpr color INDIANRED4 = detail_palette::rgb8(139, 58, 58);
+    inline constexpr color HOT_PINK = detail_palette::rgb8(255, 105, 180);
+    inline constexpr color HUNTER_GREEN = detail_palette::rgb8(53, 94, 59);
+    inline constexpr color ICE_BLUE = detail_palette::rgb8(153, 255, 255);
+    inline constexpr color INDIAN_RED = detail_palette::rgb8(205, 92, 92);
     inline constexpr color INDIGO = detail_palette::rgb8(75, 0, 130);
     inline constexpr color IVORY = detail_palette::rgb8(255, 255, 240);
-    inline constexpr color IVORY1 = detail_palette::rgb8(255, 255, 240);
-    inline constexpr color IVORY2 = detail_palette::rgb8(238, 238, 224);
-    inline constexpr color IVORY3 = detail_palette::rgb8(205, 205, 193);
-    inline constexpr color IVORY4 = detail_palette::rgb8(139, 139, 131);
+    inline constexpr color JADE = detail_palette::rgb8(0, 168, 107);
+    inline constexpr color JASMINE = detail_palette::rgb8(248, 222, 126);
+    inline constexpr color JET = detail_palette::rgb8(52, 52, 52);
+    inline constexpr color JUNGLE_GREEN = detail_palette::rgb8(41, 171, 135);
+    inline constexpr color KELLY_GREEN = detail_palette::rgb8(76, 187, 23);
     inline constexpr color KHAKI = detail_palette::rgb8(240, 230, 140);
-    inline constexpr color KHAKI1 = detail_palette::rgb8(255, 246, 143);
-    inline constexpr color KHAKI2 = detail_palette::rgb8(238, 230, 133);
-    inline constexpr color KHAKI3 = detail_palette::rgb8(205, 198, 115);
-    inline constexpr color KHAKI4 = detail_palette::rgb8(139, 134, 78);
     inline constexpr color LAVENDER = detail_palette::rgb8(230, 230, 250);
-    inline constexpr color LAVENDERBLUSH = detail_palette::rgb8(255, 240, 245);
-    inline constexpr color LAVENDERBLUSH1 = detail_palette::rgb8(255, 240, 245);
-    inline constexpr color LAVENDERBLUSH2 = detail_palette::rgb8(238, 224, 229);
-    inline constexpr color LAVENDERBLUSH3 = detail_palette::rgb8(205, 193, 197);
-    inline constexpr color LAVENDERBLUSH4 = detail_palette::rgb8(139, 131, 134);
-    inline constexpr color LAWNGREEN = detail_palette::rgb8(124, 252, 0);
-    inline constexpr color LEMONCHIFFON = detail_palette::rgb8(255, 250, 205);
-    inline constexpr color LEMONCHIFFON1 = detail_palette::rgb8(255, 250, 205);
-    inline constexpr color LEMONCHIFFON2 = detail_palette::rgb8(238, 233, 191);
-    inline constexpr color LEMONCHIFFON3 = detail_palette::rgb8(205, 201, 165);
-    inline constexpr color LEMONCHIFFON4 = detail_palette::rgb8(139, 137, 112);
-    inline constexpr color LIGHTBLUE = detail_palette::rgb8(173, 216, 230);
-    inline constexpr color LIGHTBLUE1 = detail_palette::rgb8(191, 239, 255);
-    inline constexpr color LIGHTBLUE2 = detail_palette::rgb8(178, 223, 238);
-    inline constexpr color LIGHTBLUE3 = detail_palette::rgb8(154, 192, 205);
-    inline constexpr color LIGHTBLUE4 = detail_palette::rgb8(104, 131, 139);
-    inline constexpr color LIGHTCORAL = detail_palette::rgb8(240, 128, 128);
-    inline constexpr color LIGHTCYAN = detail_palette::rgb8(224, 255, 255);
-    inline constexpr color LIGHTCYAN1 = detail_palette::rgb8(224, 255, 255);
-    inline constexpr color LIGHTCYAN2 = detail_palette::rgb8(209, 238, 238);
-    inline constexpr color LIGHTCYAN3 = detail_palette::rgb8(180, 205, 205);
-    inline constexpr color LIGHTCYAN4 = detail_palette::rgb8(122, 139, 139);
-    inline constexpr color LIGHTGOLDENROD = detail_palette::rgb8(238, 221, 130);
-    inline constexpr color LIGHTGOLDENROD1 = detail_palette::rgb8(255, 236, 139);
-    inline constexpr color LIGHTGOLDENROD2 = detail_palette::rgb8(238, 220, 130);
-    inline constexpr color LIGHTGOLDENROD3 = detail_palette::rgb8(205, 190, 112);
-    inline constexpr color LIGHTGOLDENROD4 = detail_palette::rgb8(139, 129, 76);
-    inline constexpr color LIGHTGOLDENRODYELLOW = detail_palette::rgb8(250, 250, 210);
-    inline constexpr color LIGHTGRAY = detail_palette::rgb8(211, 211, 211);
-    inline constexpr color LIGHTGREEN = detail_palette::rgb8(144, 238, 144);
-    inline constexpr color LIGHTGREY = detail_palette::rgb8(211, 211, 211);
-    inline constexpr color LIGHTPINK = detail_palette::rgb8(255, 182, 193);
-    inline constexpr color LIGHTPINK1 = detail_palette::rgb8(255, 174, 185);
-    inline constexpr color LIGHTPINK2 = detail_palette::rgb8(238, 162, 173);
-    inline constexpr color LIGHTPINK3 = detail_palette::rgb8(205, 140, 149);
-    inline constexpr color LIGHTPINK4 = detail_palette::rgb8(139, 95, 101);
-    inline constexpr color LIGHTSALMON = detail_palette::rgb8(255, 160, 122);
-    inline constexpr color LIGHTSALMON1 = detail_palette::rgb8(255, 160, 122);
-    inline constexpr color LIGHTSALMON2 = detail_palette::rgb8(238, 149, 114);
-    inline constexpr color LIGHTSALMON3 = detail_palette::rgb8(205, 129, 98);
-    inline constexpr color LIGHTSALMON4 = detail_palette::rgb8(139, 87, 66);
-    inline constexpr color LIGHTSEAGREEN = detail_palette::rgb8(32, 178, 170);
-    inline constexpr color LIGHTSKYBLUE = detail_palette::rgb8(135, 206, 250);
-    inline constexpr color LIGHTSKYBLUE1 = detail_palette::rgb8(176, 226, 255);
-    inline constexpr color LIGHTSKYBLUE2 = detail_palette::rgb8(164, 211, 238);
-    inline constexpr color LIGHTSKYBLUE3 = detail_palette::rgb8(141, 182, 205);
-    inline constexpr color LIGHTSKYBLUE4 = detail_palette::rgb8(96, 123, 139);
-    inline constexpr color LIGHTSLATEBLUE = detail_palette::rgb8(132, 112, 255);
-    inline constexpr color LIGHTSLATEGRAY = detail_palette::rgb8(119, 136, 153);
-    inline constexpr color LIGHTSLATEGREY = detail_palette::rgb8(119, 136, 153);
-    inline constexpr color LIGHTSTEELBLUE = detail_palette::rgb8(176, 196, 222);
-    inline constexpr color LIGHTSTEELBLUE1 = detail_palette::rgb8(202, 225, 255);
-    inline constexpr color LIGHTSTEELBLUE2 = detail_palette::rgb8(188, 210, 238);
-    inline constexpr color LIGHTSTEELBLUE3 = detail_palette::rgb8(162, 181, 205);
-    inline constexpr color LIGHTSTEELBLUE4 = detail_palette::rgb8(110, 123, 139);
-    inline constexpr color LIGHTYELLOW = detail_palette::rgb8(255, 255, 224);
-    inline constexpr color LIGHTYELLOW1 = detail_palette::rgb8(255, 255, 224);
-    inline constexpr color LIGHTYELLOW2 = detail_palette::rgb8(238, 238, 209);
-    inline constexpr color LIGHTYELLOW3 = detail_palette::rgb8(205, 205, 180);
-    inline constexpr color LIGHTYELLOW4 = detail_palette::rgb8(139, 139, 122);
-    inline constexpr color LIME = detail_palette::rgb8(0, 255, 0);
-    inline constexpr color LIMEGREEN = detail_palette::rgb8(50, 205, 50);
+    inline constexpr color LAVENDER_BLUSH = detail_palette::rgb8(255, 240, 245);
+    inline constexpr color LAWN_GREEN = detail_palette::rgb8(124, 252, 0);
+    inline constexpr color LEMON = detail_palette::rgb8(255, 247, 0);
+    inline constexpr color LEMON_CHIFFON = detail_palette::rgb8(255, 250, 205);
+    inline constexpr color LIGHT_BLUE = detail_palette::rgb8(173, 216, 230);
+    inline constexpr color LIGHT_CORAL = detail_palette::rgb8(240, 128, 128);
+    inline constexpr color LIGHT_CYAN = detail_palette::rgb8(224, 255, 255);
+    inline constexpr color LIGHT_GOLDENROD = detail_palette::rgb8(238, 221, 130);
+    inline constexpr color LIGHT_GOLDENROD_YELLOW = detail_palette::rgb8(250, 250, 210);
+    inline constexpr color LIGHT_GRAY = detail_palette::rgb8(211, 211, 211);
+    inline constexpr color LIGHT_GREEN = detail_palette::rgb8(144, 238, 144);
+    inline constexpr color LIGHT_PINK = detail_palette::rgb8(255, 182, 193);
+    inline constexpr color LIGHT_SALMON = detail_palette::rgb8(255, 160, 122);
+    inline constexpr color LIGHT_SEA_GREEN = detail_palette::rgb8(32, 178, 170);
+    inline constexpr color LIGHT_SKY_BLUE = detail_palette::rgb8(135, 206, 250);
+    inline constexpr color LIGHT_SLATE_BLUE = detail_palette::rgb8(132, 112, 255);
+    inline constexpr color LIGHT_SLATE_GRAY = detail_palette::rgb8(119, 136, 153);
+    inline constexpr color LIGHT_STEEL_BLUE = detail_palette::rgb8(176, 196, 222);
+    inline constexpr color LIGHT_YELLOW = detail_palette::rgb8(255, 255, 224);
+    inline constexpr color LILAC = detail_palette::rgb8(200, 162, 200);
+    inline constexpr color LIME_GREEN = detail_palette::rgb8(50, 205, 50);
     inline constexpr color LINEN = detail_palette::rgb8(250, 240, 230);
     inline constexpr color MAGENTA = detail_palette::rgb8(255, 0, 255);
-    inline constexpr color MAGENTA1 = detail_palette::rgb8(255, 0, 255);
-    inline constexpr color MAGENTA2 = detail_palette::rgb8(238, 0, 238);
-    inline constexpr color MAGENTA3 = detail_palette::rgb8(205, 0, 205);
-    inline constexpr color MAGENTA4 = detail_palette::rgb8(139, 0, 139);
-    inline constexpr color MAROON = detail_palette::rgb8(128, 0, 0);
-    inline constexpr color MAROON1 = detail_palette::rgb8(255, 52, 179);
-    inline constexpr color MAROON2 = detail_palette::rgb8(238, 48, 167);
-    inline constexpr color MAROON3 = detail_palette::rgb8(205, 41, 144);
-    inline constexpr color MAROON4 = detail_palette::rgb8(139, 28, 98);
-    inline constexpr color MEDIUMAQUAMARINE = detail_palette::rgb8(102, 205, 170);
-    inline constexpr color MEDIUMBLUE = detail_palette::rgb8(0, 0, 205);
-    inline constexpr color MEDIUMORCHID = detail_palette::rgb8(186, 85, 211);
-    inline constexpr color MEDIUMORCHID1 = detail_palette::rgb8(224, 102, 255);
-    inline constexpr color MEDIUMORCHID2 = detail_palette::rgb8(209, 95, 238);
-    inline constexpr color MEDIUMORCHID3 = detail_palette::rgb8(180, 82, 205);
-    inline constexpr color MEDIUMORCHID4 = detail_palette::rgb8(122, 55, 139);
-    inline constexpr color MEDIUMPURPLE = detail_palette::rgb8(147, 112, 219);
-    inline constexpr color MEDIUMPURPLE1 = detail_palette::rgb8(171, 130, 255);
-    inline constexpr color MEDIUMPURPLE2 = detail_palette::rgb8(159, 121, 238);
-    inline constexpr color MEDIUMPURPLE3 = detail_palette::rgb8(137, 104, 205);
-    inline constexpr color MEDIUMPURPLE4 = detail_palette::rgb8(93, 71, 139);
-    inline constexpr color MEDIUMSEAGREEN = detail_palette::rgb8(60, 179, 113);
-    inline constexpr color MEDIUMSLATEBLUE = detail_palette::rgb8(123, 104, 238);
-    inline constexpr color MEDIUMSPRINGGREEN = detail_palette::rgb8(0, 250, 154);
-    inline constexpr color MEDIUMTURQUOISE = detail_palette::rgb8(72, 209, 204);
-    inline constexpr color MEDIUMVIOLETRED = detail_palette::rgb8(199, 21, 133);
-    inline constexpr color MIDNIGHTBLUE = detail_palette::rgb8(25, 25, 112);
-    inline constexpr color MINTCREAM = detail_palette::rgb8(245, 255, 250);
-    inline constexpr color MISTYROSE = detail_palette::rgb8(255, 228, 225);
-    inline constexpr color MISTYROSE1 = detail_palette::rgb8(255, 228, 225);
-    inline constexpr color MISTYROSE2 = detail_palette::rgb8(238, 213, 210);
-    inline constexpr color MISTYROSE3 = detail_palette::rgb8(205, 183, 181);
-    inline constexpr color MISTYROSE4 = detail_palette::rgb8(139, 125, 123);
+    inline constexpr color MAGNOLIA = detail_palette::rgb8(248, 244, 255);
+    inline constexpr color MAHOGANY = detail_palette::rgb8(192, 64, 0);
+    inline constexpr color MALACHITE = detail_palette::rgb8(11, 218, 81);
+    inline constexpr color MAROON = detail_palette::rgb8(176, 48, 96);
+    inline constexpr color MAUVE = detail_palette::rgb8(224, 176, 255);
+    inline constexpr color MAYA_BLUE = detail_palette::rgb8(115, 194, 251);
+    inline constexpr color MEDIUM_AQUAMARINE = detail_palette::rgb8(102, 205, 170);
+    inline constexpr color MEDIUM_BLUE = detail_palette::rgb8(0, 0, 205);
+    inline constexpr color MEDIUM_ORCHID = detail_palette::rgb8(186, 85, 211);
+    inline constexpr color MEDIUM_PURPLE = detail_palette::rgb8(147, 112, 219);
+    inline constexpr color MEDIUM_SEA_GREEN = detail_palette::rgb8(60, 179, 113);
+    inline constexpr color MEDIUM_SLATE_BLUE = detail_palette::rgb8(123, 104, 238);
+    inline constexpr color MEDIUM_SPRING_GREEN = detail_palette::rgb8(0, 250, 154);
+    inline constexpr color MEDIUM_TURQUOISE = detail_palette::rgb8(72, 209, 204);
+    inline constexpr color MEDIUM_VIOLET_RED = detail_palette::rgb8(199, 21, 133);
+    inline constexpr color MIDNIGHT_BLUE = detail_palette::rgb8(25, 25, 112);
+    inline constexpr color MINT = detail_palette::rgb8(62, 180, 137);
+    inline constexpr color MINT_CREAM = detail_palette::rgb8(245, 255, 250);
+    inline constexpr color MINT_GREEN = detail_palette::rgb8(152, 255, 152);
+    inline constexpr color MISTY_ROSE = detail_palette::rgb8(255, 228, 225);
     inline constexpr color MOCCASIN = detail_palette::rgb8(255, 228, 181);
-    inline constexpr color NAVAJOWHITE = detail_palette::rgb8(255, 222, 173);
-    inline constexpr color NAVAJOWHITE1 = detail_palette::rgb8(255, 222, 173);
-    inline constexpr color NAVAJOWHITE2 = detail_palette::rgb8(238, 207, 161);
-    inline constexpr color NAVAJOWHITE3 = detail_palette::rgb8(205, 179, 139);
-    inline constexpr color NAVAJOWHITE4 = detail_palette::rgb8(139, 121, 94);
+    inline constexpr color MOSS_GREEN = detail_palette::rgb8(138, 154, 91);
+    inline constexpr color MULBERRY = detail_palette::rgb8(197, 75, 140);
+    inline constexpr color MUSTARD = detail_palette::rgb8(255, 219, 88);
+    inline constexpr color NAVAJO_WHITE = detail_palette::rgb8(255, 222, 173);
     inline constexpr color NAVY = detail_palette::rgb8(0, 0, 128);
-    inline constexpr color NAVYBLUE = detail_palette::rgb8(0, 0, 128);
-    inline constexpr color OLDLACE = detail_palette::rgb8(253, 245, 230);
+    inline constexpr color NEON_PINK = detail_palette::rgb8(255, 110, 199);
+    inline constexpr color OATMEAL = detail_palette::rgb8(211, 195, 166);
+    inline constexpr color OCHRE = detail_palette::rgb8(204, 119, 34);
+    inline constexpr color OLD_GOLD = detail_palette::rgb8(207, 181, 59);
+    inline constexpr color OLD_LACE = detail_palette::rgb8(253, 245, 230);
     inline constexpr color OLIVE = detail_palette::rgb8(128, 128, 0);
-    inline constexpr color OLIVEDRAB = detail_palette::rgb8(107, 142, 35);
-    inline constexpr color OLIVEDRAB1 = detail_palette::rgb8(192, 255, 62);
-    inline constexpr color OLIVEDRAB2 = detail_palette::rgb8(179, 238, 58);
-    inline constexpr color OLIVEDRAB3 = detail_palette::rgb8(154, 205, 50);
-    inline constexpr color OLIVEDRAB4 = detail_palette::rgb8(105, 139, 34);
+    inline constexpr color OLIVE_DRAB = detail_palette::rgb8(107, 142, 35);
+    inline constexpr color ONYX = detail_palette::rgb8(53, 56, 57);
     inline constexpr color ORANGE = detail_palette::rgb8(255, 165, 0);
-    inline constexpr color ORANGE1 = detail_palette::rgb8(255, 165, 0);
-    inline constexpr color ORANGE2 = detail_palette::rgb8(238, 154, 0);
-    inline constexpr color ORANGE3 = detail_palette::rgb8(205, 133, 0);
-    inline constexpr color ORANGE4 = detail_palette::rgb8(139, 90, 0);
-    inline constexpr color ORANGERED = detail_palette::rgb8(255, 69, 0);
-    inline constexpr color ORANGERED1 = detail_palette::rgb8(255, 69, 0);
-    inline constexpr color ORANGERED2 = detail_palette::rgb8(238, 64, 0);
-    inline constexpr color ORANGERED3 = detail_palette::rgb8(205, 55, 0);
-    inline constexpr color ORANGERED4 = detail_palette::rgb8(139, 37, 0);
+    inline constexpr color ORANGE_RED = detail_palette::rgb8(255, 69, 0);
     inline constexpr color ORCHID = detail_palette::rgb8(218, 112, 214);
-    inline constexpr color ORCHID1 = detail_palette::rgb8(255, 131, 250);
-    inline constexpr color ORCHID2 = detail_palette::rgb8(238, 122, 233);
-    inline constexpr color ORCHID3 = detail_palette::rgb8(205, 105, 201);
-    inline constexpr color ORCHID4 = detail_palette::rgb8(139, 71, 137);
-    inline constexpr color PALEGOLDENROD = detail_palette::rgb8(238, 232, 170);
-    inline constexpr color PALEGREEN = detail_palette::rgb8(152, 251, 152);
-    inline constexpr color PALEGREEN1 = detail_palette::rgb8(154, 255, 154);
-    inline constexpr color PALEGREEN2 = detail_palette::rgb8(144, 238, 144);
-    inline constexpr color PALEGREEN3 = detail_palette::rgb8(124, 205, 124);
-    inline constexpr color PALEGREEN4 = detail_palette::rgb8(84, 139, 84);
-    inline constexpr color PALETURQUOISE = detail_palette::rgb8(175, 238, 238);
-    inline constexpr color PALETURQUOISE1 = detail_palette::rgb8(187, 255, 255);
-    inline constexpr color PALETURQUOISE2 = detail_palette::rgb8(174, 238, 238);
-    inline constexpr color PALETURQUOISE3 = detail_palette::rgb8(150, 205, 205);
-    inline constexpr color PALETURQUOISE4 = detail_palette::rgb8(102, 139, 139);
-    inline constexpr color PALEVIOLETRED = detail_palette::rgb8(219, 112, 147);
-    inline constexpr color PALEVIOLETRED1 = detail_palette::rgb8(255, 130, 171);
-    inline constexpr color PALEVIOLETRED2 = detail_palette::rgb8(238, 121, 159);
-    inline constexpr color PALEVIOLETRED3 = detail_palette::rgb8(205, 104, 137);
-    inline constexpr color PALEVIOLETRED4 = detail_palette::rgb8(139, 71, 93);
-    inline constexpr color PAPAYAWHIP = detail_palette::rgb8(255, 239, 213);
-    inline constexpr color PEACHPUFF = detail_palette::rgb8(255, 218, 185);
-    inline constexpr color PEACHPUFF1 = detail_palette::rgb8(255, 218, 185);
-    inline constexpr color PEACHPUFF2 = detail_palette::rgb8(238, 203, 173);
-    inline constexpr color PEACHPUFF3 = detail_palette::rgb8(205, 175, 149);
-    inline constexpr color PEACHPUFF4 = detail_palette::rgb8(139, 119, 101);
+    inline constexpr color OXBLOOD = detail_palette::rgb8(74, 0, 0);
+    inline constexpr color PALE_GOLDENROD = detail_palette::rgb8(238, 232, 170);
+    inline constexpr color PALE_GREEN = detail_palette::rgb8(152, 251, 152);
+    inline constexpr color PALE_TURQUOISE = detail_palette::rgb8(175, 238, 238);
+    inline constexpr color PALE_VIOLET_RED = detail_palette::rgb8(219, 112, 147);
+    inline constexpr color PAPAYA_WHIP = detail_palette::rgb8(255, 239, 213);
+    inline constexpr color PARCHMENT = detail_palette::rgb8(241, 233, 210);
+    inline constexpr color PEACH = detail_palette::rgb8(255, 229, 180);
+    inline constexpr color PEACH_PUFF = detail_palette::rgb8(255, 218, 185);
+    inline constexpr color PEAR = detail_palette::rgb8(209, 226, 49);
+    inline constexpr color PEARL = detail_palette::rgb8(234, 224, 200);
+    inline constexpr color PERIWINKLE = detail_palette::rgb8(204, 204, 255);
+    inline constexpr color PERSIAN_BLUE = detail_palette::rgb8(28, 57, 187);
+    inline constexpr color PERSIAN_GREEN = detail_palette::rgb8(0, 166, 147);
     inline constexpr color PERU = detail_palette::rgb8(205, 133, 63);
     inline constexpr color PINK = detail_palette::rgb8(255, 192, 203);
-    inline constexpr color PINK1 = detail_palette::rgb8(255, 181, 197);
-    inline constexpr color PINK2 = detail_palette::rgb8(238, 169, 184);
-    inline constexpr color PINK3 = detail_palette::rgb8(205, 145, 158);
-    inline constexpr color PINK4 = detail_palette::rgb8(139, 99, 108);
+    inline constexpr color PISTACHIO = detail_palette::rgb8(147, 197, 114);
+    inline constexpr color PLATINUM = detail_palette::rgb8(229, 228, 226);
     inline constexpr color PLUM = detail_palette::rgb8(221, 160, 221);
-    inline constexpr color PLUM1 = detail_palette::rgb8(255, 187, 255);
-    inline constexpr color PLUM2 = detail_palette::rgb8(238, 174, 238);
-    inline constexpr color PLUM3 = detail_palette::rgb8(205, 150, 205);
-    inline constexpr color PLUM4 = detail_palette::rgb8(139, 102, 139);
-    inline constexpr color POWDERBLUE = detail_palette::rgb8(176, 224, 230);
-    inline constexpr color PURPLE = detail_palette::rgb8(128, 0, 128);
-    inline constexpr color PURPLE1 = detail_palette::rgb8(155, 48, 255);
-    inline constexpr color PURPLE2 = detail_palette::rgb8(145, 44, 238);
-    inline constexpr color PURPLE3 = detail_palette::rgb8(125, 38, 205);
-    inline constexpr color PURPLE4 = detail_palette::rgb8(85, 26, 139);
-    inline constexpr color REBECCAPURPLE = detail_palette::rgb8(102, 51, 153);
+    inline constexpr color POWDER_BLUE = detail_palette::rgb8(176, 224, 230);
+    inline constexpr color PRUSSIAN_BLUE = detail_palette::rgb8(0, 49, 83);
+    inline constexpr color PUMPKIN = detail_palette::rgb8(255, 117, 24);
+    inline constexpr color PURPLE = detail_palette::rgb8(160, 32, 240);
+    inline constexpr color RASPBERRY = detail_palette::rgb8(227, 11, 93);
+    inline constexpr color RAW_SIENNA = detail_palette::rgb8(214, 138, 89);
+    inline constexpr color RAW_UMBER = detail_palette::rgb8(130, 102, 68);
+    inline constexpr color REBECCA_PURPLE = detail_palette::rgb8(102, 51, 153);
     inline constexpr color RED = detail_palette::rgb8(255, 0, 0);
-    inline constexpr color RED1 = detail_palette::rgb8(255, 0, 0);
-    inline constexpr color RED2 = detail_palette::rgb8(238, 0, 0);
-    inline constexpr color RED3 = detail_palette::rgb8(205, 0, 0);
-    inline constexpr color RED4 = detail_palette::rgb8(139, 0, 0);
-    inline constexpr color ROSYBROWN = detail_palette::rgb8(188, 143, 143);
-    inline constexpr color ROSYBROWN1 = detail_palette::rgb8(255, 193, 193);
-    inline constexpr color ROSYBROWN2 = detail_palette::rgb8(238, 180, 180);
-    inline constexpr color ROSYBROWN3 = detail_palette::rgb8(205, 155, 155);
-    inline constexpr color ROSYBROWN4 = detail_palette::rgb8(139, 105, 105);
-    inline constexpr color ROYALBLUE = detail_palette::rgb8(65, 105, 225);
-    inline constexpr color ROYALBLUE1 = detail_palette::rgb8(72, 118, 255);
-    inline constexpr color ROYALBLUE2 = detail_palette::rgb8(67, 110, 238);
-    inline constexpr color ROYALBLUE3 = detail_palette::rgb8(58, 95, 205);
-    inline constexpr color ROYALBLUE4 = detail_palette::rgb8(39, 64, 139);
-    inline constexpr color SADDLEBROWN = detail_palette::rgb8(139, 69, 19);
+    inline constexpr color ROSE = detail_palette::rgb8(255, 0, 127);
+    inline constexpr color ROSEWOOD = detail_palette::rgb8(101, 0, 11);
+    inline constexpr color ROSY_BROWN = detail_palette::rgb8(188, 143, 143);
+    inline constexpr color ROYAL_BLUE = detail_palette::rgb8(65, 105, 225);
+    inline constexpr color RUBY = detail_palette::rgb8(224, 17, 95);
+    inline constexpr color RUST = detail_palette::rgb8(183, 65, 14);
+    inline constexpr color SADDLE_BROWN = detail_palette::rgb8(139, 69, 19);
+    inline constexpr color SAFFRON = detail_palette::rgb8(244, 196, 48);
+    inline constexpr color SAGE_GREEN = detail_palette::rgb8(156, 175, 136);
     inline constexpr color SALMON = detail_palette::rgb8(250, 128, 114);
-    inline constexpr color SALMON1 = detail_palette::rgb8(255, 140, 105);
-    inline constexpr color SALMON2 = detail_palette::rgb8(238, 130, 98);
-    inline constexpr color SALMON3 = detail_palette::rgb8(205, 112, 84);
-    inline constexpr color SALMON4 = detail_palette::rgb8(139, 76, 57);
-    inline constexpr color SANDYBROWN = detail_palette::rgb8(244, 164, 96);
-    inline constexpr color SEAGREEN = detail_palette::rgb8(46, 139, 87);
-    inline constexpr color SEAGREEN1 = detail_palette::rgb8(84, 255, 159);
-    inline constexpr color SEAGREEN2 = detail_palette::rgb8(78, 238, 148);
-    inline constexpr color SEAGREEN3 = detail_palette::rgb8(67, 205, 128);
-    inline constexpr color SEAGREEN4 = detail_palette::rgb8(46, 139, 87);
+    inline constexpr color SAND = detail_palette::rgb8(194, 178, 128);
+    inline constexpr color SANDY_BROWN = detail_palette::rgb8(244, 164, 96);
+    inline constexpr color SAPPHIRE = detail_palette::rgb8(15, 82, 186);
+    inline constexpr color SCARLET = detail_palette::rgb8(255, 36, 0);
     inline constexpr color SEASHELL = detail_palette::rgb8(255, 245, 238);
-    inline constexpr color SEASHELL1 = detail_palette::rgb8(255, 245, 238);
-    inline constexpr color SEASHELL2 = detail_palette::rgb8(238, 229, 222);
-    inline constexpr color SEASHELL3 = detail_palette::rgb8(205, 197, 191);
-    inline constexpr color SEASHELL4 = detail_palette::rgb8(139, 134, 130);
+    inline constexpr color SEA_GREEN = detail_palette::rgb8(46, 139, 87);
+    inline constexpr color SEPIA = detail_palette::rgb8(112, 66, 20);
+    inline constexpr color SHAMROCK_GREEN = detail_palette::rgb8(0, 158, 96);
     inline constexpr color SIENNA = detail_palette::rgb8(160, 82, 45);
-    inline constexpr color SIENNA1 = detail_palette::rgb8(255, 130, 71);
-    inline constexpr color SIENNA2 = detail_palette::rgb8(238, 121, 66);
-    inline constexpr color SIENNA3 = detail_palette::rgb8(205, 104, 57);
-    inline constexpr color SIENNA4 = detail_palette::rgb8(139, 71, 38);
     inline constexpr color SILVER = detail_palette::rgb8(192, 192, 192);
-    inline constexpr color SKYBLUE = detail_palette::rgb8(135, 206, 235);
-    inline constexpr color SKYBLUE1 = detail_palette::rgb8(135, 206, 255);
-    inline constexpr color SKYBLUE2 = detail_palette::rgb8(126, 192, 238);
-    inline constexpr color SKYBLUE3 = detail_palette::rgb8(108, 166, 205);
-    inline constexpr color SKYBLUE4 = detail_palette::rgb8(74, 112, 139);
-    inline constexpr color SLATEBLUE = detail_palette::rgb8(106, 90, 205);
-    inline constexpr color SLATEBLUE1 = detail_palette::rgb8(131, 111, 255);
-    inline constexpr color SLATEBLUE2 = detail_palette::rgb8(122, 103, 238);
-    inline constexpr color SLATEBLUE3 = detail_palette::rgb8(105, 89, 205);
-    inline constexpr color SLATEBLUE4 = detail_palette::rgb8(71, 60, 139);
-    inline constexpr color SLATEGRAY = detail_palette::rgb8(112, 128, 144);
-    inline constexpr color SLATEGRAY1 = detail_palette::rgb8(198, 226, 255);
-    inline constexpr color SLATEGRAY2 = detail_palette::rgb8(185, 211, 238);
-    inline constexpr color SLATEGRAY3 = detail_palette::rgb8(159, 182, 205);
-    inline constexpr color SLATEGRAY4 = detail_palette::rgb8(108, 123, 139);
-    inline constexpr color SLATEGREY = detail_palette::rgb8(112, 128, 144);
+    inline constexpr color SKY_BLUE = detail_palette::rgb8(135, 206, 235);
+    inline constexpr color SLATE_BLUE = detail_palette::rgb8(106, 90, 205);
+    inline constexpr color SLATE_GRAY = detail_palette::rgb8(112, 128, 144);
+    inline constexpr color SMALT = detail_palette::rgb8(0, 51, 153);
     inline constexpr color SNOW = detail_palette::rgb8(255, 250, 250);
-    inline constexpr color SNOW1 = detail_palette::rgb8(255, 250, 250);
-    inline constexpr color SNOW2 = detail_palette::rgb8(238, 233, 233);
-    inline constexpr color SNOW3 = detail_palette::rgb8(205, 201, 201);
-    inline constexpr color SNOW4 = detail_palette::rgb8(139, 137, 137);
-    inline constexpr color SPRINGGREEN = detail_palette::rgb8(0, 255, 127);
-    inline constexpr color SPRINGGREEN1 = detail_palette::rgb8(0, 255, 127);
-    inline constexpr color SPRINGGREEN2 = detail_palette::rgb8(0, 238, 118);
-    inline constexpr color SPRINGGREEN3 = detail_palette::rgb8(0, 205, 102);
-    inline constexpr color SPRINGGREEN4 = detail_palette::rgb8(0, 139, 69);
-    inline constexpr color STEELBLUE = detail_palette::rgb8(70, 130, 180);
-    inline constexpr color STEELBLUE1 = detail_palette::rgb8(99, 184, 255);
-    inline constexpr color STEELBLUE2 = detail_palette::rgb8(92, 172, 238);
-    inline constexpr color STEELBLUE3 = detail_palette::rgb8(79, 148, 205);
-    inline constexpr color STEELBLUE4 = detail_palette::rgb8(54, 100, 139);
+    inline constexpr color SPRING_GREEN = detail_palette::rgb8(0, 255, 127);
+    inline constexpr color STEEL_BLUE = detail_palette::rgb8(70, 130, 180);
+    inline constexpr color STRAW = detail_palette::rgb8(228, 217, 111);
     inline constexpr color TAN = detail_palette::rgb8(210, 180, 140);
-    inline constexpr color TAN1 = detail_palette::rgb8(255, 165, 79);
-    inline constexpr color TAN2 = detail_palette::rgb8(238, 154, 73);
-    inline constexpr color TAN3 = detail_palette::rgb8(205, 133, 63);
-    inline constexpr color TAN4 = detail_palette::rgb8(139, 90, 43);
+    inline constexpr color TANGERINE = detail_palette::rgb8(242, 133, 0);
+    inline constexpr color TAUPE = detail_palette::rgb8(72, 60, 50);
     inline constexpr color TEAL = detail_palette::rgb8(0, 128, 128);
+    inline constexpr color TEA_GREEN = detail_palette::rgb8(208, 240, 192);
+    inline constexpr color TERRACOTTA = detail_palette::rgb8(226, 114, 91);
     inline constexpr color THISTLE = detail_palette::rgb8(216, 191, 216);
-    inline constexpr color THISTLE1 = detail_palette::rgb8(255, 225, 255);
-    inline constexpr color THISTLE2 = detail_palette::rgb8(238, 210, 238);
-    inline constexpr color THISTLE3 = detail_palette::rgb8(205, 181, 205);
-    inline constexpr color THISTLE4 = detail_palette::rgb8(139, 123, 139);
+    inline constexpr color TITANIUM_WHITE = detail_palette::rgb8(253, 252, 251);
     inline constexpr color TOMATO = detail_palette::rgb8(255, 99, 71);
-    inline constexpr color TOMATO1 = detail_palette::rgb8(255, 99, 71);
-    inline constexpr color TOMATO2 = detail_palette::rgb8(238, 92, 66);
-    inline constexpr color TOMATO3 = detail_palette::rgb8(205, 79, 57);
-    inline constexpr color TOMATO4 = detail_palette::rgb8(139, 54, 38);
+    inline constexpr color TRANSPARENT{0, 0, 0, 0};
     inline constexpr color TURQUOISE = detail_palette::rgb8(64, 224, 208);
-    inline constexpr color TURQUOISE1 = detail_palette::rgb8(0, 245, 255);
-    inline constexpr color TURQUOISE2 = detail_palette::rgb8(0, 229, 238);
-    inline constexpr color TURQUOISE3 = detail_palette::rgb8(0, 197, 205);
-    inline constexpr color TURQUOISE4 = detail_palette::rgb8(0, 134, 139);
+    inline constexpr color ULTRAMARINE = detail_palette::rgb8(63, 0, 255);
+    inline constexpr color UMBER = detail_palette::rgb8(99, 81, 71);
+    inline constexpr color VANILLA = detail_palette::rgb8(243, 229, 171);
+    inline constexpr color VERMILION = detail_palette::rgb8(227, 66, 52);
     inline constexpr color VIOLET = detail_palette::rgb8(238, 130, 238);
-    inline constexpr color VIOLETRED = detail_palette::rgb8(208, 32, 144);
-    inline constexpr color VIOLETRED1 = detail_palette::rgb8(255, 62, 150);
-    inline constexpr color VIOLETRED2 = detail_palette::rgb8(238, 58, 140);
-    inline constexpr color VIOLETRED3 = detail_palette::rgb8(205, 50, 120);
-    inline constexpr color VIOLETRED4 = detail_palette::rgb8(139, 34, 82);
+    inline constexpr color VIOLET_RED = detail_palette::rgb8(208, 32, 144);
+    inline constexpr color VIRIDIAN = detail_palette::rgb8(64, 130, 109);
     inline constexpr color WHEAT = detail_palette::rgb8(245, 222, 179);
-    inline constexpr color WHEAT1 = detail_palette::rgb8(255, 231, 186);
-    inline constexpr color WHEAT2 = detail_palette::rgb8(238, 216, 174);
-    inline constexpr color WHEAT3 = detail_palette::rgb8(205, 186, 150);
-    inline constexpr color WHEAT4 = detail_palette::rgb8(139, 126, 102);
     inline constexpr color WHITE = detail_palette::rgb8(255, 255, 255);
-    inline constexpr color WHITESMOKE = detail_palette::rgb8(245, 245, 245);
+    inline constexpr color WHITE_SMOKE = detail_palette::rgb8(245, 245, 245);
     inline constexpr color YELLOW = detail_palette::rgb8(255, 255, 0);
-    inline constexpr color YELLOW1 = detail_palette::rgb8(255, 255, 0);
-    inline constexpr color YELLOW2 = detail_palette::rgb8(238, 238, 0);
-    inline constexpr color YELLOW3 = detail_palette::rgb8(205, 205, 0);
-    inline constexpr color YELLOW4 = detail_palette::rgb8(139, 139, 0);
-    inline constexpr color YELLOWGREEN = detail_palette::rgb8(154, 205, 50);
-    inline constexpr color TRANSPARENT_BLACK{0,0,0,0};
-    inline constexpr std::array<named_color, 668> palette{{
-        {"ALICEBLUE", ALICEBLUE},
-        {"ANTIQUEWHITE", ANTIQUEWHITE},
-        {"ANTIQUEWHITE1", ANTIQUEWHITE1},
-        {"ANTIQUEWHITE2", ANTIQUEWHITE2},
-        {"ANTIQUEWHITE3", ANTIQUEWHITE3},
-        {"ANTIQUEWHITE4", ANTIQUEWHITE4},
-        {"AQUA", AQUA},
+    inline constexpr color YELLOW_GREEN = detail_palette::rgb8(154, 205, 50);
+    inline constexpr std::array<named_color, 256> palette{{
+        {"ALABASTER", ALABASTER},
+        {"ALICE_BLUE", ALICE_BLUE},
+        {"ALMOND", ALMOND},
+        {"AMARANTH", AMARANTH},
+        {"AMBER", AMBER},
+        {"AMETHYST", AMETHYST},
+        {"ANTIQUE_WHITE", ANTIQUE_WHITE},
+        {"APRICOT", APRICOT},
         {"AQUAMARINE", AQUAMARINE},
-        {"AQUAMARINE1", AQUAMARINE1},
-        {"AQUAMARINE2", AQUAMARINE2},
-        {"AQUAMARINE3", AQUAMARINE3},
-        {"AQUAMARINE4", AQUAMARINE4},
+        {"ASH_GRAY", ASH_GRAY},
         {"AZURE", AZURE},
-        {"AZURE1", AZURE1},
-        {"AZURE2", AZURE2},
-        {"AZURE3", AZURE3},
-        {"AZURE4", AZURE4},
+        {"BABY_BLUE", BABY_BLUE},
         {"BEIGE", BEIGE},
         {"BISQUE", BISQUE},
-        {"BISQUE1", BISQUE1},
-        {"BISQUE2", BISQUE2},
-        {"BISQUE3", BISQUE3},
-        {"BISQUE4", BISQUE4},
+        {"BISTRE", BISTRE},
         {"BLACK", BLACK},
-        {"BLANCHEDALMOND", BLANCHEDALMOND},
+        {"BLANCHED_ALMOND", BLANCHED_ALMOND},
         {"BLUE", BLUE},
-        {"BLUE1", BLUE1},
-        {"BLUE2", BLUE2},
-        {"BLUE3", BLUE3},
-        {"BLUE4", BLUE4},
-        {"BLUEVIOLET", BLUEVIOLET},
+        {"BLUE_VIOLET", BLUE_VIOLET},
+        {"BONE", BONE},
+        {"BRASS", BRASS},
+        {"BRICK_RED", BRICK_RED},
+        {"BRITISH_RACING_GREEN", BRITISH_RACING_GREEN},
+        {"BRONZE", BRONZE},
         {"BROWN", BROWN},
-        {"BROWN1", BROWN1},
-        {"BROWN2", BROWN2},
-        {"BROWN3", BROWN3},
-        {"BROWN4", BROWN4},
+        {"BURGUNDY", BURGUNDY},
         {"BURLYWOOD", BURLYWOOD},
-        {"BURLYWOOD1", BURLYWOOD1},
-        {"BURLYWOOD2", BURLYWOOD2},
-        {"BURLYWOOD3", BURLYWOOD3},
-        {"BURLYWOOD4", BURLYWOOD4},
-        {"CADETBLUE", CADETBLUE},
-        {"CADETBLUE1", CADETBLUE1},
-        {"CADETBLUE2", CADETBLUE2},
-        {"CADETBLUE3", CADETBLUE3},
-        {"CADETBLUE4", CADETBLUE4},
+        {"BURNT_ORANGE", BURNT_ORANGE},
+        {"BURNT_SIENNA", BURNT_SIENNA},
+        {"BURNT_UMBER", BURNT_UMBER},
+        {"CADET_BLUE", CADET_BLUE},
+        {"CAMEL", CAMEL},
+        {"CANARY_YELLOW", CANARY_YELLOW},
+        {"CARMINE", CARMINE},
+        {"CARROT_ORANGE", CARROT_ORANGE},
+        {"CELADON", CELADON},
+        {"CERULEAN", CERULEAN},
+        {"CHAMPAGNE", CHAMPAGNE},
+        {"CHARCOAL", CHARCOAL},
         {"CHARTREUSE", CHARTREUSE},
-        {"CHARTREUSE1", CHARTREUSE1},
-        {"CHARTREUSE2", CHARTREUSE2},
-        {"CHARTREUSE3", CHARTREUSE3},
-        {"CHARTREUSE4", CHARTREUSE4},
+        {"CHESTNUT", CHESTNUT},
         {"CHOCOLATE", CHOCOLATE},
-        {"CHOCOLATE1", CHOCOLATE1},
-        {"CHOCOLATE2", CHOCOLATE2},
-        {"CHOCOLATE3", CHOCOLATE3},
-        {"CHOCOLATE4", CHOCOLATE4},
+        {"COBALT", COBALT},
+        {"COFFEE", COFFEE},
+        {"COPPER", COPPER},
         {"CORAL", CORAL},
-        {"CORAL1", CORAL1},
-        {"CORAL2", CORAL2},
-        {"CORAL3", CORAL3},
-        {"CORAL4", CORAL4},
-        {"CORNFLOWERBLUE", CORNFLOWERBLUE},
+        {"CORNFLOWER_BLUE", CORNFLOWER_BLUE},
         {"CORNSILK", CORNSILK},
-        {"CORNSILK1", CORNSILK1},
-        {"CORNSILK2", CORNSILK2},
-        {"CORNSILK3", CORNSILK3},
-        {"CORNSILK4", CORNSILK4},
+        {"COTTON_CANDY", COTTON_CANDY},
+        {"CREAM", CREAM},
         {"CRIMSON", CRIMSON},
         {"CYAN", CYAN},
-        {"CYAN1", CYAN1},
-        {"CYAN2", CYAN2},
-        {"CYAN3", CYAN3},
-        {"CYAN4", CYAN4},
-        {"DARKBLUE", DARKBLUE},
-        {"DARKCYAN", DARKCYAN},
-        {"DARKGOLDENROD", DARKGOLDENROD},
-        {"DARKGOLDENROD1", DARKGOLDENROD1},
-        {"DARKGOLDENROD2", DARKGOLDENROD2},
-        {"DARKGOLDENROD3", DARKGOLDENROD3},
-        {"DARKGOLDENROD4", DARKGOLDENROD4},
-        {"DARKGRAY", DARKGRAY},
-        {"DARKGREEN", DARKGREEN},
-        {"DARKGREY", DARKGREY},
-        {"DARKKHAKI", DARKKHAKI},
-        {"DARKMAGENTA", DARKMAGENTA},
-        {"DARKOLIVEGREEN", DARKOLIVEGREEN},
-        {"DARKOLIVEGREEN1", DARKOLIVEGREEN1},
-        {"DARKOLIVEGREEN2", DARKOLIVEGREEN2},
-        {"DARKOLIVEGREEN3", DARKOLIVEGREEN3},
-        {"DARKOLIVEGREEN4", DARKOLIVEGREEN4},
-        {"DARKORANGE", DARKORANGE},
-        {"DARKORANGE1", DARKORANGE1},
-        {"DARKORANGE2", DARKORANGE2},
-        {"DARKORANGE3", DARKORANGE3},
-        {"DARKORANGE4", DARKORANGE4},
-        {"DARKORCHID", DARKORCHID},
-        {"DARKORCHID1", DARKORCHID1},
-        {"DARKORCHID2", DARKORCHID2},
-        {"DARKORCHID3", DARKORCHID3},
-        {"DARKORCHID4", DARKORCHID4},
-        {"DARKRED", DARKRED},
-        {"DARKSALMON", DARKSALMON},
-        {"DARKSEAGREEN", DARKSEAGREEN},
-        {"DARKSEAGREEN1", DARKSEAGREEN1},
-        {"DARKSEAGREEN2", DARKSEAGREEN2},
-        {"DARKSEAGREEN3", DARKSEAGREEN3},
-        {"DARKSEAGREEN4", DARKSEAGREEN4},
-        {"DARKSLATEBLUE", DARKSLATEBLUE},
-        {"DARKSLATEGRAY", DARKSLATEGRAY},
-        {"DARKSLATEGRAY1", DARKSLATEGRAY1},
-        {"DARKSLATEGRAY2", DARKSLATEGRAY2},
-        {"DARKSLATEGRAY3", DARKSLATEGRAY3},
-        {"DARKSLATEGRAY4", DARKSLATEGRAY4},
-        {"DARKSLATEGREY", DARKSLATEGREY},
-        {"DARKTURQUOISE", DARKTURQUOISE},
-        {"DARKVIOLET", DARKVIOLET},
-        {"DEBIANRED", DEBIANRED},
-        {"DEEPPINK", DEEPPINK},
-        {"DEEPPINK1", DEEPPINK1},
-        {"DEEPPINK2", DEEPPINK2},
-        {"DEEPPINK3", DEEPPINK3},
-        {"DEEPPINK4", DEEPPINK4},
-        {"DEEPSKYBLUE", DEEPSKYBLUE},
-        {"DEEPSKYBLUE1", DEEPSKYBLUE1},
-        {"DEEPSKYBLUE2", DEEPSKYBLUE2},
-        {"DEEPSKYBLUE3", DEEPSKYBLUE3},
-        {"DEEPSKYBLUE4", DEEPSKYBLUE4},
-        {"DIMGRAY", DIMGRAY},
-        {"DIMGREY", DIMGREY},
-        {"DODGERBLUE", DODGERBLUE},
-        {"DODGERBLUE1", DODGERBLUE1},
-        {"DODGERBLUE2", DODGERBLUE2},
-        {"DODGERBLUE3", DODGERBLUE3},
-        {"DODGERBLUE4", DODGERBLUE4},
+        {"DARK_BLUE", DARK_BLUE},
+        {"DARK_CYAN", DARK_CYAN},
+        {"DARK_GOLDENROD", DARK_GOLDENROD},
+        {"DARK_GRAY", DARK_GRAY},
+        {"DARK_GREEN", DARK_GREEN},
+        {"DARK_KHAKI", DARK_KHAKI},
+        {"DARK_MAGENTA", DARK_MAGENTA},
+        {"DARK_OLIVE_GREEN", DARK_OLIVE_GREEN},
+        {"DARK_ORANGE", DARK_ORANGE},
+        {"DARK_ORCHID", DARK_ORCHID},
+        {"DARK_RED", DARK_RED},
+        {"DARK_SALMON", DARK_SALMON},
+        {"DARK_SEA_GREEN", DARK_SEA_GREEN},
+        {"DARK_SLATE_BLUE", DARK_SLATE_BLUE},
+        {"DARK_SLATE_GRAY", DARK_SLATE_GRAY},
+        {"DARK_TURQUOISE", DARK_TURQUOISE},
+        {"DARK_VIOLET", DARK_VIOLET},
+        {"DEBIAN_RED", DEBIAN_RED},
+        {"DEEP_PINK", DEEP_PINK},
+        {"DEEP_SKY_BLUE", DEEP_SKY_BLUE},
+        {"DENIM", DENIM},
+        {"DESERT_SAND", DESERT_SAND},
+        {"DIM_GRAY", DIM_GRAY},
+        {"DODGER_BLUE", DODGER_BLUE},
+        {"DUSTY_ROSE", DUSTY_ROSE},
+        {"EBONY", EBONY},
+        {"EGGSHELL", EGGSHELL},
+        {"EGYPTIAN_BLUE", EGYPTIAN_BLUE},
+        {"ELECTRIC_BLUE", ELECTRIC_BLUE},
+        {"ELECTRIC_GREEN", ELECTRIC_GREEN},
+        {"ELECTRIC_INDIGO", ELECTRIC_INDIGO},
+        {"EMERALD", EMERALD},
+        {"FERN_GREEN", FERN_GREEN},
         {"FIREBRICK", FIREBRICK},
-        {"FIREBRICK1", FIREBRICK1},
-        {"FIREBRICK2", FIREBRICK2},
-        {"FIREBRICK3", FIREBRICK3},
-        {"FIREBRICK4", FIREBRICK4},
-        {"FLORALWHITE", FLORALWHITE},
-        {"FORESTGREEN", FORESTGREEN},
-        {"FUCHSIA", FUCHSIA},
+        {"FLAX", FLAX},
+        {"FLORAL_WHITE", FLORAL_WHITE},
+        {"FOREST_GREEN", FOREST_GREEN},
+        {"FRENCH_ROSE", FRENCH_ROSE},
         {"GAINSBORO", GAINSBORO},
-        {"GHOSTWHITE", GHOSTWHITE},
+        {"GHOST_WHITE", GHOST_WHITE},
+        {"GLAUCOUS", GLAUCOUS},
         {"GOLD", GOLD},
-        {"GOLD1", GOLD1},
-        {"GOLD2", GOLD2},
-        {"GOLD3", GOLD3},
-        {"GOLD4", GOLD4},
         {"GOLDENROD", GOLDENROD},
-        {"GOLDENROD1", GOLDENROD1},
-        {"GOLDENROD2", GOLDENROD2},
-        {"GOLDENROD3", GOLDENROD3},
-        {"GOLDENROD4", GOLDENROD4},
+        {"GOLDEN_BROWN", GOLDEN_BROWN},
+        {"GRAPHITE", GRAPHITE},
         {"GRAY", GRAY},
-        {"GRAY0", GRAY0},
-        {"GRAY1", GRAY1},
-        {"GRAY10", GRAY10},
-        {"GRAY100", GRAY100},
-        {"GRAY11", GRAY11},
-        {"GRAY12", GRAY12},
-        {"GRAY13", GRAY13},
-        {"GRAY14", GRAY14},
-        {"GRAY15", GRAY15},
-        {"GRAY16", GRAY16},
-        {"GRAY17", GRAY17},
-        {"GRAY18", GRAY18},
-        {"GRAY19", GRAY19},
-        {"GRAY2", GRAY2},
-        {"GRAY20", GRAY20},
-        {"GRAY21", GRAY21},
-        {"GRAY22", GRAY22},
-        {"GRAY23", GRAY23},
-        {"GRAY24", GRAY24},
-        {"GRAY25", GRAY25},
-        {"GRAY26", GRAY26},
-        {"GRAY27", GRAY27},
-        {"GRAY28", GRAY28},
-        {"GRAY29", GRAY29},
-        {"GRAY3", GRAY3},
-        {"GRAY30", GRAY30},
-        {"GRAY31", GRAY31},
-        {"GRAY32", GRAY32},
-        {"GRAY33", GRAY33},
-        {"GRAY34", GRAY34},
-        {"GRAY35", GRAY35},
-        {"GRAY36", GRAY36},
-        {"GRAY37", GRAY37},
-        {"GRAY38", GRAY38},
-        {"GRAY39", GRAY39},
-        {"GRAY4", GRAY4},
-        {"GRAY40", GRAY40},
-        {"GRAY41", GRAY41},
-        {"GRAY42", GRAY42},
-        {"GRAY43", GRAY43},
-        {"GRAY44", GRAY44},
-        {"GRAY45", GRAY45},
-        {"GRAY46", GRAY46},
-        {"GRAY47", GRAY47},
-        {"GRAY48", GRAY48},
-        {"GRAY49", GRAY49},
-        {"GRAY5", GRAY5},
-        {"GRAY50", GRAY50},
-        {"GRAY51", GRAY51},
-        {"GRAY52", GRAY52},
-        {"GRAY53", GRAY53},
-        {"GRAY54", GRAY54},
-        {"GRAY55", GRAY55},
-        {"GRAY56", GRAY56},
-        {"GRAY57", GRAY57},
-        {"GRAY58", GRAY58},
-        {"GRAY59", GRAY59},
-        {"GRAY6", GRAY6},
-        {"GRAY60", GRAY60},
-        {"GRAY61", GRAY61},
-        {"GRAY62", GRAY62},
-        {"GRAY63", GRAY63},
-        {"GRAY64", GRAY64},
-        {"GRAY65", GRAY65},
-        {"GRAY66", GRAY66},
-        {"GRAY67", GRAY67},
-        {"GRAY68", GRAY68},
-        {"GRAY69", GRAY69},
-        {"GRAY7", GRAY7},
-        {"GRAY70", GRAY70},
-        {"GRAY71", GRAY71},
-        {"GRAY72", GRAY72},
-        {"GRAY73", GRAY73},
-        {"GRAY74", GRAY74},
-        {"GRAY75", GRAY75},
-        {"GRAY76", GRAY76},
-        {"GRAY77", GRAY77},
-        {"GRAY78", GRAY78},
-        {"GRAY79", GRAY79},
-        {"GRAY8", GRAY8},
-        {"GRAY80", GRAY80},
-        {"GRAY81", GRAY81},
-        {"GRAY82", GRAY82},
-        {"GRAY83", GRAY83},
-        {"GRAY84", GRAY84},
-        {"GRAY85", GRAY85},
-        {"GRAY86", GRAY86},
-        {"GRAY87", GRAY87},
-        {"GRAY88", GRAY88},
-        {"GRAY89", GRAY89},
-        {"GRAY9", GRAY9},
-        {"GRAY90", GRAY90},
-        {"GRAY91", GRAY91},
-        {"GRAY92", GRAY92},
-        {"GRAY93", GRAY93},
-        {"GRAY94", GRAY94},
-        {"GRAY95", GRAY95},
-        {"GRAY96", GRAY96},
-        {"GRAY97", GRAY97},
-        {"GRAY98", GRAY98},
-        {"GRAY99", GRAY99},
         {"GREEN", GREEN},
-        {"GREEN1", GREEN1},
-        {"GREEN2", GREEN2},
-        {"GREEN3", GREEN3},
-        {"GREEN4", GREEN4},
-        {"GREENYELLOW", GREENYELLOW},
-        {"GREY", GREY},
-        {"GREY0", GREY0},
-        {"GREY1", GREY1},
-        {"GREY10", GREY10},
-        {"GREY100", GREY100},
-        {"GREY11", GREY11},
-        {"GREY12", GREY12},
-        {"GREY13", GREY13},
-        {"GREY14", GREY14},
-        {"GREY15", GREY15},
-        {"GREY16", GREY16},
-        {"GREY17", GREY17},
-        {"GREY18", GREY18},
-        {"GREY19", GREY19},
-        {"GREY2", GREY2},
-        {"GREY20", GREY20},
-        {"GREY21", GREY21},
-        {"GREY22", GREY22},
-        {"GREY23", GREY23},
-        {"GREY24", GREY24},
-        {"GREY25", GREY25},
-        {"GREY26", GREY26},
-        {"GREY27", GREY27},
-        {"GREY28", GREY28},
-        {"GREY29", GREY29},
-        {"GREY3", GREY3},
-        {"GREY30", GREY30},
-        {"GREY31", GREY31},
-        {"GREY32", GREY32},
-        {"GREY33", GREY33},
-        {"GREY34", GREY34},
-        {"GREY35", GREY35},
-        {"GREY36", GREY36},
-        {"GREY37", GREY37},
-        {"GREY38", GREY38},
-        {"GREY39", GREY39},
-        {"GREY4", GREY4},
-        {"GREY40", GREY40},
-        {"GREY41", GREY41},
-        {"GREY42", GREY42},
-        {"GREY43", GREY43},
-        {"GREY44", GREY44},
-        {"GREY45", GREY45},
-        {"GREY46", GREY46},
-        {"GREY47", GREY47},
-        {"GREY48", GREY48},
-        {"GREY49", GREY49},
-        {"GREY5", GREY5},
-        {"GREY50", GREY50},
-        {"GREY51", GREY51},
-        {"GREY52", GREY52},
-        {"GREY53", GREY53},
-        {"GREY54", GREY54},
-        {"GREY55", GREY55},
-        {"GREY56", GREY56},
-        {"GREY57", GREY57},
-        {"GREY58", GREY58},
-        {"GREY59", GREY59},
-        {"GREY6", GREY6},
-        {"GREY60", GREY60},
-        {"GREY61", GREY61},
-        {"GREY62", GREY62},
-        {"GREY63", GREY63},
-        {"GREY64", GREY64},
-        {"GREY65", GREY65},
-        {"GREY66", GREY66},
-        {"GREY67", GREY67},
-        {"GREY68", GREY68},
-        {"GREY69", GREY69},
-        {"GREY7", GREY7},
-        {"GREY70", GREY70},
-        {"GREY71", GREY71},
-        {"GREY72", GREY72},
-        {"GREY73", GREY73},
-        {"GREY74", GREY74},
-        {"GREY75", GREY75},
-        {"GREY76", GREY76},
-        {"GREY77", GREY77},
-        {"GREY78", GREY78},
-        {"GREY79", GREY79},
-        {"GREY8", GREY8},
-        {"GREY80", GREY80},
-        {"GREY81", GREY81},
-        {"GREY82", GREY82},
-        {"GREY83", GREY83},
-        {"GREY84", GREY84},
-        {"GREY85", GREY85},
-        {"GREY86", GREY86},
-        {"GREY87", GREY87},
-        {"GREY88", GREY88},
-        {"GREY89", GREY89},
-        {"GREY9", GREY9},
-        {"GREY90", GREY90},
-        {"GREY91", GREY91},
-        {"GREY92", GREY92},
-        {"GREY93", GREY93},
-        {"GREY94", GREY94},
-        {"GREY95", GREY95},
-        {"GREY96", GREY96},
-        {"GREY97", GREY97},
-        {"GREY98", GREY98},
-        {"GREY99", GREY99},
+        {"GREEN_YELLOW", GREEN_YELLOW},
+        {"GUNMETAL", GUNMETAL},
+        {"HARVEST_GOLD", HARVEST_GOLD},
+        {"HELIOTROPE", HELIOTROPE},
         {"HONEYDEW", HONEYDEW},
-        {"HONEYDEW1", HONEYDEW1},
-        {"HONEYDEW2", HONEYDEW2},
-        {"HONEYDEW3", HONEYDEW3},
-        {"HONEYDEW4", HONEYDEW4},
-        {"HOTPINK", HOTPINK},
-        {"HOTPINK1", HOTPINK1},
-        {"HOTPINK2", HOTPINK2},
-        {"HOTPINK3", HOTPINK3},
-        {"HOTPINK4", HOTPINK4},
-        {"INDIANRED", INDIANRED},
-        {"INDIANRED1", INDIANRED1},
-        {"INDIANRED2", INDIANRED2},
-        {"INDIANRED3", INDIANRED3},
-        {"INDIANRED4", INDIANRED4},
+        {"HOT_PINK", HOT_PINK},
+        {"HUNTER_GREEN", HUNTER_GREEN},
+        {"ICE_BLUE", ICE_BLUE},
+        {"INDIAN_RED", INDIAN_RED},
         {"INDIGO", INDIGO},
         {"IVORY", IVORY},
-        {"IVORY1", IVORY1},
-        {"IVORY2", IVORY2},
-        {"IVORY3", IVORY3},
-        {"IVORY4", IVORY4},
+        {"JADE", JADE},
+        {"JASMINE", JASMINE},
+        {"JET", JET},
+        {"JUNGLE_GREEN", JUNGLE_GREEN},
+        {"KELLY_GREEN", KELLY_GREEN},
         {"KHAKI", KHAKI},
-        {"KHAKI1", KHAKI1},
-        {"KHAKI2", KHAKI2},
-        {"KHAKI3", KHAKI3},
-        {"KHAKI4", KHAKI4},
         {"LAVENDER", LAVENDER},
-        {"LAVENDERBLUSH", LAVENDERBLUSH},
-        {"LAVENDERBLUSH1", LAVENDERBLUSH1},
-        {"LAVENDERBLUSH2", LAVENDERBLUSH2},
-        {"LAVENDERBLUSH3", LAVENDERBLUSH3},
-        {"LAVENDERBLUSH4", LAVENDERBLUSH4},
-        {"LAWNGREEN", LAWNGREEN},
-        {"LEMONCHIFFON", LEMONCHIFFON},
-        {"LEMONCHIFFON1", LEMONCHIFFON1},
-        {"LEMONCHIFFON2", LEMONCHIFFON2},
-        {"LEMONCHIFFON3", LEMONCHIFFON3},
-        {"LEMONCHIFFON4", LEMONCHIFFON4},
-        {"LIGHTBLUE", LIGHTBLUE},
-        {"LIGHTBLUE1", LIGHTBLUE1},
-        {"LIGHTBLUE2", LIGHTBLUE2},
-        {"LIGHTBLUE3", LIGHTBLUE3},
-        {"LIGHTBLUE4", LIGHTBLUE4},
-        {"LIGHTCORAL", LIGHTCORAL},
-        {"LIGHTCYAN", LIGHTCYAN},
-        {"LIGHTCYAN1", LIGHTCYAN1},
-        {"LIGHTCYAN2", LIGHTCYAN2},
-        {"LIGHTCYAN3", LIGHTCYAN3},
-        {"LIGHTCYAN4", LIGHTCYAN4},
-        {"LIGHTGOLDENROD", LIGHTGOLDENROD},
-        {"LIGHTGOLDENROD1", LIGHTGOLDENROD1},
-        {"LIGHTGOLDENROD2", LIGHTGOLDENROD2},
-        {"LIGHTGOLDENROD3", LIGHTGOLDENROD3},
-        {"LIGHTGOLDENROD4", LIGHTGOLDENROD4},
-        {"LIGHTGOLDENRODYELLOW", LIGHTGOLDENRODYELLOW},
-        {"LIGHTGRAY", LIGHTGRAY},
-        {"LIGHTGREEN", LIGHTGREEN},
-        {"LIGHTGREY", LIGHTGREY},
-        {"LIGHTPINK", LIGHTPINK},
-        {"LIGHTPINK1", LIGHTPINK1},
-        {"LIGHTPINK2", LIGHTPINK2},
-        {"LIGHTPINK3", LIGHTPINK3},
-        {"LIGHTPINK4", LIGHTPINK4},
-        {"LIGHTSALMON", LIGHTSALMON},
-        {"LIGHTSALMON1", LIGHTSALMON1},
-        {"LIGHTSALMON2", LIGHTSALMON2},
-        {"LIGHTSALMON3", LIGHTSALMON3},
-        {"LIGHTSALMON4", LIGHTSALMON4},
-        {"LIGHTSEAGREEN", LIGHTSEAGREEN},
-        {"LIGHTSKYBLUE", LIGHTSKYBLUE},
-        {"LIGHTSKYBLUE1", LIGHTSKYBLUE1},
-        {"LIGHTSKYBLUE2", LIGHTSKYBLUE2},
-        {"LIGHTSKYBLUE3", LIGHTSKYBLUE3},
-        {"LIGHTSKYBLUE4", LIGHTSKYBLUE4},
-        {"LIGHTSLATEBLUE", LIGHTSLATEBLUE},
-        {"LIGHTSLATEGRAY", LIGHTSLATEGRAY},
-        {"LIGHTSLATEGREY", LIGHTSLATEGREY},
-        {"LIGHTSTEELBLUE", LIGHTSTEELBLUE},
-        {"LIGHTSTEELBLUE1", LIGHTSTEELBLUE1},
-        {"LIGHTSTEELBLUE2", LIGHTSTEELBLUE2},
-        {"LIGHTSTEELBLUE3", LIGHTSTEELBLUE3},
-        {"LIGHTSTEELBLUE4", LIGHTSTEELBLUE4},
-        {"LIGHTYELLOW", LIGHTYELLOW},
-        {"LIGHTYELLOW1", LIGHTYELLOW1},
-        {"LIGHTYELLOW2", LIGHTYELLOW2},
-        {"LIGHTYELLOW3", LIGHTYELLOW3},
-        {"LIGHTYELLOW4", LIGHTYELLOW4},
-        {"LIME", LIME},
-        {"LIMEGREEN", LIMEGREEN},
+        {"LAVENDER_BLUSH", LAVENDER_BLUSH},
+        {"LAWN_GREEN", LAWN_GREEN},
+        {"LEMON", LEMON},
+        {"LEMON_CHIFFON", LEMON_CHIFFON},
+        {"LIGHT_BLUE", LIGHT_BLUE},
+        {"LIGHT_CORAL", LIGHT_CORAL},
+        {"LIGHT_CYAN", LIGHT_CYAN},
+        {"LIGHT_GOLDENROD", LIGHT_GOLDENROD},
+        {"LIGHT_GOLDENROD_YELLOW", LIGHT_GOLDENROD_YELLOW},
+        {"LIGHT_GRAY", LIGHT_GRAY},
+        {"LIGHT_GREEN", LIGHT_GREEN},
+        {"LIGHT_PINK", LIGHT_PINK},
+        {"LIGHT_SALMON", LIGHT_SALMON},
+        {"LIGHT_SEA_GREEN", LIGHT_SEA_GREEN},
+        {"LIGHT_SKY_BLUE", LIGHT_SKY_BLUE},
+        {"LIGHT_SLATE_BLUE", LIGHT_SLATE_BLUE},
+        {"LIGHT_SLATE_GRAY", LIGHT_SLATE_GRAY},
+        {"LIGHT_STEEL_BLUE", LIGHT_STEEL_BLUE},
+        {"LIGHT_YELLOW", LIGHT_YELLOW},
+        {"LILAC", LILAC},
+        {"LIME_GREEN", LIME_GREEN},
         {"LINEN", LINEN},
         {"MAGENTA", MAGENTA},
-        {"MAGENTA1", MAGENTA1},
-        {"MAGENTA2", MAGENTA2},
-        {"MAGENTA3", MAGENTA3},
-        {"MAGENTA4", MAGENTA4},
+        {"MAGNOLIA", MAGNOLIA},
+        {"MAHOGANY", MAHOGANY},
+        {"MALACHITE", MALACHITE},
         {"MAROON", MAROON},
-        {"MAROON1", MAROON1},
-        {"MAROON2", MAROON2},
-        {"MAROON3", MAROON3},
-        {"MAROON4", MAROON4},
-        {"MEDIUMAQUAMARINE", MEDIUMAQUAMARINE},
-        {"MEDIUMBLUE", MEDIUMBLUE},
-        {"MEDIUMORCHID", MEDIUMORCHID},
-        {"MEDIUMORCHID1", MEDIUMORCHID1},
-        {"MEDIUMORCHID2", MEDIUMORCHID2},
-        {"MEDIUMORCHID3", MEDIUMORCHID3},
-        {"MEDIUMORCHID4", MEDIUMORCHID4},
-        {"MEDIUMPURPLE", MEDIUMPURPLE},
-        {"MEDIUMPURPLE1", MEDIUMPURPLE1},
-        {"MEDIUMPURPLE2", MEDIUMPURPLE2},
-        {"MEDIUMPURPLE3", MEDIUMPURPLE3},
-        {"MEDIUMPURPLE4", MEDIUMPURPLE4},
-        {"MEDIUMSEAGREEN", MEDIUMSEAGREEN},
-        {"MEDIUMSLATEBLUE", MEDIUMSLATEBLUE},
-        {"MEDIUMSPRINGGREEN", MEDIUMSPRINGGREEN},
-        {"MEDIUMTURQUOISE", MEDIUMTURQUOISE},
-        {"MEDIUMVIOLETRED", MEDIUMVIOLETRED},
-        {"MIDNIGHTBLUE", MIDNIGHTBLUE},
-        {"MINTCREAM", MINTCREAM},
-        {"MISTYROSE", MISTYROSE},
-        {"MISTYROSE1", MISTYROSE1},
-        {"MISTYROSE2", MISTYROSE2},
-        {"MISTYROSE3", MISTYROSE3},
-        {"MISTYROSE4", MISTYROSE4},
+        {"MAUVE", MAUVE},
+        {"MAYA_BLUE", MAYA_BLUE},
+        {"MEDIUM_AQUAMARINE", MEDIUM_AQUAMARINE},
+        {"MEDIUM_BLUE", MEDIUM_BLUE},
+        {"MEDIUM_ORCHID", MEDIUM_ORCHID},
+        {"MEDIUM_PURPLE", MEDIUM_PURPLE},
+        {"MEDIUM_SEA_GREEN", MEDIUM_SEA_GREEN},
+        {"MEDIUM_SLATE_BLUE", MEDIUM_SLATE_BLUE},
+        {"MEDIUM_SPRING_GREEN", MEDIUM_SPRING_GREEN},
+        {"MEDIUM_TURQUOISE", MEDIUM_TURQUOISE},
+        {"MEDIUM_VIOLET_RED", MEDIUM_VIOLET_RED},
+        {"MIDNIGHT_BLUE", MIDNIGHT_BLUE},
+        {"MINT", MINT},
+        {"MINT_CREAM", MINT_CREAM},
+        {"MINT_GREEN", MINT_GREEN},
+        {"MISTY_ROSE", MISTY_ROSE},
         {"MOCCASIN", MOCCASIN},
-        {"NAVAJOWHITE", NAVAJOWHITE},
-        {"NAVAJOWHITE1", NAVAJOWHITE1},
-        {"NAVAJOWHITE2", NAVAJOWHITE2},
-        {"NAVAJOWHITE3", NAVAJOWHITE3},
-        {"NAVAJOWHITE4", NAVAJOWHITE4},
+        {"MOSS_GREEN", MOSS_GREEN},
+        {"MULBERRY", MULBERRY},
+        {"MUSTARD", MUSTARD},
+        {"NAVAJO_WHITE", NAVAJO_WHITE},
         {"NAVY", NAVY},
-        {"NAVYBLUE", NAVYBLUE},
-        {"OLDLACE", OLDLACE},
+        {"NEON_PINK", NEON_PINK},
+        {"OATMEAL", OATMEAL},
+        {"OCHRE", OCHRE},
+        {"OLD_GOLD", OLD_GOLD},
+        {"OLD_LACE", OLD_LACE},
         {"OLIVE", OLIVE},
-        {"OLIVEDRAB", OLIVEDRAB},
-        {"OLIVEDRAB1", OLIVEDRAB1},
-        {"OLIVEDRAB2", OLIVEDRAB2},
-        {"OLIVEDRAB3", OLIVEDRAB3},
-        {"OLIVEDRAB4", OLIVEDRAB4},
+        {"OLIVE_DRAB", OLIVE_DRAB},
+        {"ONYX", ONYX},
         {"ORANGE", ORANGE},
-        {"ORANGE1", ORANGE1},
-        {"ORANGE2", ORANGE2},
-        {"ORANGE3", ORANGE3},
-        {"ORANGE4", ORANGE4},
-        {"ORANGERED", ORANGERED},
-        {"ORANGERED1", ORANGERED1},
-        {"ORANGERED2", ORANGERED2},
-        {"ORANGERED3", ORANGERED3},
-        {"ORANGERED4", ORANGERED4},
+        {"ORANGE_RED", ORANGE_RED},
         {"ORCHID", ORCHID},
-        {"ORCHID1", ORCHID1},
-        {"ORCHID2", ORCHID2},
-        {"ORCHID3", ORCHID3},
-        {"ORCHID4", ORCHID4},
-        {"PALEGOLDENROD", PALEGOLDENROD},
-        {"PALEGREEN", PALEGREEN},
-        {"PALEGREEN1", PALEGREEN1},
-        {"PALEGREEN2", PALEGREEN2},
-        {"PALEGREEN3", PALEGREEN3},
-        {"PALEGREEN4", PALEGREEN4},
-        {"PALETURQUOISE", PALETURQUOISE},
-        {"PALETURQUOISE1", PALETURQUOISE1},
-        {"PALETURQUOISE2", PALETURQUOISE2},
-        {"PALETURQUOISE3", PALETURQUOISE3},
-        {"PALETURQUOISE4", PALETURQUOISE4},
-        {"PALEVIOLETRED", PALEVIOLETRED},
-        {"PALEVIOLETRED1", PALEVIOLETRED1},
-        {"PALEVIOLETRED2", PALEVIOLETRED2},
-        {"PALEVIOLETRED3", PALEVIOLETRED3},
-        {"PALEVIOLETRED4", PALEVIOLETRED4},
-        {"PAPAYAWHIP", PAPAYAWHIP},
-        {"PEACHPUFF", PEACHPUFF},
-        {"PEACHPUFF1", PEACHPUFF1},
-        {"PEACHPUFF2", PEACHPUFF2},
-        {"PEACHPUFF3", PEACHPUFF3},
-        {"PEACHPUFF4", PEACHPUFF4},
+        {"OXBLOOD", OXBLOOD},
+        {"PALE_GOLDENROD", PALE_GOLDENROD},
+        {"PALE_GREEN", PALE_GREEN},
+        {"PALE_TURQUOISE", PALE_TURQUOISE},
+        {"PALE_VIOLET_RED", PALE_VIOLET_RED},
+        {"PAPAYA_WHIP", PAPAYA_WHIP},
+        {"PARCHMENT", PARCHMENT},
+        {"PEACH", PEACH},
+        {"PEACH_PUFF", PEACH_PUFF},
+        {"PEAR", PEAR},
+        {"PEARL", PEARL},
+        {"PERIWINKLE", PERIWINKLE},
+        {"PERSIAN_BLUE", PERSIAN_BLUE},
+        {"PERSIAN_GREEN", PERSIAN_GREEN},
         {"PERU", PERU},
         {"PINK", PINK},
-        {"PINK1", PINK1},
-        {"PINK2", PINK2},
-        {"PINK3", PINK3},
-        {"PINK4", PINK4},
+        {"PISTACHIO", PISTACHIO},
+        {"PLATINUM", PLATINUM},
         {"PLUM", PLUM},
-        {"PLUM1", PLUM1},
-        {"PLUM2", PLUM2},
-        {"PLUM3", PLUM3},
-        {"PLUM4", PLUM4},
-        {"POWDERBLUE", POWDERBLUE},
+        {"POWDER_BLUE", POWDER_BLUE},
+        {"PRUSSIAN_BLUE", PRUSSIAN_BLUE},
+        {"PUMPKIN", PUMPKIN},
         {"PURPLE", PURPLE},
-        {"PURPLE1", PURPLE1},
-        {"PURPLE2", PURPLE2},
-        {"PURPLE3", PURPLE3},
-        {"PURPLE4", PURPLE4},
-        {"REBECCAPURPLE", REBECCAPURPLE},
+        {"RASPBERRY", RASPBERRY},
+        {"RAW_SIENNA", RAW_SIENNA},
+        {"RAW_UMBER", RAW_UMBER},
+        {"REBECCA_PURPLE", REBECCA_PURPLE},
         {"RED", RED},
-        {"RED1", RED1},
-        {"RED2", RED2},
-        {"RED3", RED3},
-        {"RED4", RED4},
-        {"ROSYBROWN", ROSYBROWN},
-        {"ROSYBROWN1", ROSYBROWN1},
-        {"ROSYBROWN2", ROSYBROWN2},
-        {"ROSYBROWN3", ROSYBROWN3},
-        {"ROSYBROWN4", ROSYBROWN4},
-        {"ROYALBLUE", ROYALBLUE},
-        {"ROYALBLUE1", ROYALBLUE1},
-        {"ROYALBLUE2", ROYALBLUE2},
-        {"ROYALBLUE3", ROYALBLUE3},
-        {"ROYALBLUE4", ROYALBLUE4},
-        {"SADDLEBROWN", SADDLEBROWN},
+        {"ROSE", ROSE},
+        {"ROSEWOOD", ROSEWOOD},
+        {"ROSY_BROWN", ROSY_BROWN},
+        {"ROYAL_BLUE", ROYAL_BLUE},
+        {"RUBY", RUBY},
+        {"RUST", RUST},
+        {"SADDLE_BROWN", SADDLE_BROWN},
+        {"SAFFRON", SAFFRON},
+        {"SAGE_GREEN", SAGE_GREEN},
         {"SALMON", SALMON},
-        {"SALMON1", SALMON1},
-        {"SALMON2", SALMON2},
-        {"SALMON3", SALMON3},
-        {"SALMON4", SALMON4},
-        {"SANDYBROWN", SANDYBROWN},
-        {"SEAGREEN", SEAGREEN},
-        {"SEAGREEN1", SEAGREEN1},
-        {"SEAGREEN2", SEAGREEN2},
-        {"SEAGREEN3", SEAGREEN3},
-        {"SEAGREEN4", SEAGREEN4},
+        {"SAND", SAND},
+        {"SANDY_BROWN", SANDY_BROWN},
+        {"SAPPHIRE", SAPPHIRE},
+        {"SCARLET", SCARLET},
         {"SEASHELL", SEASHELL},
-        {"SEASHELL1", SEASHELL1},
-        {"SEASHELL2", SEASHELL2},
-        {"SEASHELL3", SEASHELL3},
-        {"SEASHELL4", SEASHELL4},
+        {"SEA_GREEN", SEA_GREEN},
+        {"SEPIA", SEPIA},
+        {"SHAMROCK_GREEN", SHAMROCK_GREEN},
         {"SIENNA", SIENNA},
-        {"SIENNA1", SIENNA1},
-        {"SIENNA2", SIENNA2},
-        {"SIENNA3", SIENNA3},
-        {"SIENNA4", SIENNA4},
         {"SILVER", SILVER},
-        {"SKYBLUE", SKYBLUE},
-        {"SKYBLUE1", SKYBLUE1},
-        {"SKYBLUE2", SKYBLUE2},
-        {"SKYBLUE3", SKYBLUE3},
-        {"SKYBLUE4", SKYBLUE4},
-        {"SLATEBLUE", SLATEBLUE},
-        {"SLATEBLUE1", SLATEBLUE1},
-        {"SLATEBLUE2", SLATEBLUE2},
-        {"SLATEBLUE3", SLATEBLUE3},
-        {"SLATEBLUE4", SLATEBLUE4},
-        {"SLATEGRAY", SLATEGRAY},
-        {"SLATEGRAY1", SLATEGRAY1},
-        {"SLATEGRAY2", SLATEGRAY2},
-        {"SLATEGRAY3", SLATEGRAY3},
-        {"SLATEGRAY4", SLATEGRAY4},
-        {"SLATEGREY", SLATEGREY},
+        {"SKY_BLUE", SKY_BLUE},
+        {"SLATE_BLUE", SLATE_BLUE},
+        {"SLATE_GRAY", SLATE_GRAY},
+        {"SMALT", SMALT},
         {"SNOW", SNOW},
-        {"SNOW1", SNOW1},
-        {"SNOW2", SNOW2},
-        {"SNOW3", SNOW3},
-        {"SNOW4", SNOW4},
-        {"SPRINGGREEN", SPRINGGREEN},
-        {"SPRINGGREEN1", SPRINGGREEN1},
-        {"SPRINGGREEN2", SPRINGGREEN2},
-        {"SPRINGGREEN3", SPRINGGREEN3},
-        {"SPRINGGREEN4", SPRINGGREEN4},
-        {"STEELBLUE", STEELBLUE},
-        {"STEELBLUE1", STEELBLUE1},
-        {"STEELBLUE2", STEELBLUE2},
-        {"STEELBLUE3", STEELBLUE3},
-        {"STEELBLUE4", STEELBLUE4},
+        {"SPRING_GREEN", SPRING_GREEN},
+        {"STEEL_BLUE", STEEL_BLUE},
+        {"STRAW", STRAW},
         {"TAN", TAN},
-        {"TAN1", TAN1},
-        {"TAN2", TAN2},
-        {"TAN3", TAN3},
-        {"TAN4", TAN4},
+        {"TANGERINE", TANGERINE},
+        {"TAUPE", TAUPE},
         {"TEAL", TEAL},
+        {"TEA_GREEN", TEA_GREEN},
+        {"TERRACOTTA", TERRACOTTA},
         {"THISTLE", THISTLE},
-        {"THISTLE1", THISTLE1},
-        {"THISTLE2", THISTLE2},
-        {"THISTLE3", THISTLE3},
-        {"THISTLE4", THISTLE4},
+        {"TITANIUM_WHITE", TITANIUM_WHITE},
         {"TOMATO", TOMATO},
-        {"TOMATO1", TOMATO1},
-        {"TOMATO2", TOMATO2},
-        {"TOMATO3", TOMATO3},
-        {"TOMATO4", TOMATO4},
+        {"TRANSPARENT", TRANSPARENT},
         {"TURQUOISE", TURQUOISE},
-        {"TURQUOISE1", TURQUOISE1},
-        {"TURQUOISE2", TURQUOISE2},
-        {"TURQUOISE3", TURQUOISE3},
-        {"TURQUOISE4", TURQUOISE4},
+        {"ULTRAMARINE", ULTRAMARINE},
+        {"UMBER", UMBER},
+        {"VANILLA", VANILLA},
+        {"VERMILION", VERMILION},
         {"VIOLET", VIOLET},
-        {"VIOLETRED", VIOLETRED},
-        {"VIOLETRED1", VIOLETRED1},
-        {"VIOLETRED2", VIOLETRED2},
-        {"VIOLETRED3", VIOLETRED3},
-        {"VIOLETRED4", VIOLETRED4},
+        {"VIOLET_RED", VIOLET_RED},
+        {"VIRIDIAN", VIRIDIAN},
         {"WHEAT", WHEAT},
-        {"WHEAT1", WHEAT1},
-        {"WHEAT2", WHEAT2},
-        {"WHEAT3", WHEAT3},
-        {"WHEAT4", WHEAT4},
         {"WHITE", WHITE},
-        {"WHITESMOKE", WHITESMOKE},
+        {"WHITE_SMOKE", WHITE_SMOKE},
         {"YELLOW", YELLOW},
-        {"YELLOW1", YELLOW1},
-        {"YELLOW2", YELLOW2},
-        {"YELLOW3", YELLOW3},
-        {"YELLOW4", YELLOW4},
-        {"YELLOWGREEN", YELLOWGREEN},
-        {"TRANSPARENT_BLACK", TRANSPARENT_BLACK}
+        {"YELLOW_GREEN", YELLOW_GREEN}
     }};
 }
 
