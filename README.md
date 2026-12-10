@@ -142,3 +142,7 @@ This mode uses the GCC union-punning extension, not portable ISO C++. It replace
 The 4x4 float matrix product explicitly assembles independent row components to help the compiler inline and vectorize the calculation, preserving the original left-to-right accumulation order. Other scalar types retain column-wise accumulation. The matrix-vector product is unchanged.
 
 Vector `operator+=` updates components directly using the same scalar arithmetic rules as `operator+`. The direct union alias mode is experimental: GCC 14.2 benchmarks exposed substantial regressions in vector normalization and quaternion rotation. Leave it disabled when prioritizing throughput. The default accessor mode is inline/constexpr and does not inherently introduce function-call overhead in optimized builds.
+
+### Implementation notes
+
+The two-component FP32 clamp uses composed min/max for ordered bounds. The unchecked 3x3 inverse computes cofactors using direct scalar access and a row expansion of the determinant, without copying the input matrix. The mathematical formula is equivalent to the previous implementation, but floating-point rounding may differ. Use `try_inverse` for checked inversion; its implementation and contract are unchanged.

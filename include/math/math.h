@@ -879,7 +879,8 @@ namespace te::math {
     }
     template <scalar T, std::size_t N> constexpr vec<T, N> clamp(vec<T, N> a, T l, T h) {
         assert(!(h < l));
-        if constexpr (N == 4 && (std::same_as<T, double> || (std::signed_integral<T> && sizeof(T) == 8)))
+        if constexpr ((N == 2 && std::same_as<T, float>) ||
+                      (N == 4 && (std::same_as<T, double> || (std::signed_integral<T> && sizeof(T) == 8))))
             return min(max(a, vec<T, N>(l)), vec<T, N>(h));
         else
             return generate<T, N>([&](auto i) { return std::clamp(a[i], l, h); });
@@ -1013,15 +1014,19 @@ namespace te::math {
         }
     }
     namespace detail {
-        template <std::floating_point T> constexpr auto inverse3(mat<T, 3> a) {
-            const auto x = a[0], y = a[1], z = a[2];
-            const T c00 = y.y * z.z - y.z * z.y, c01 = y.z * z.x - y.x * z.z, c02 = y.x * z.y - y.y * z.x;
-            const T c10 = z.y * x.z - z.z * x.y, c11 = z.z * x.x - z.x * x.z, c12 = z.x * x.y - z.y * x.x;
-            const T c20 = x.y * y.z - x.z * y.y, c21 = x.z * y.x - x.x * y.z, c22 = x.x * y.y - x.y * y.x;
-            const T r = T(1) / ((x.x * c00 + x.y * c01) + x.z * c02);
-            return mat<T, 3>{vec<T, 3>{c00 * r, c10 * r, c20 * r},
-                    vec<T, 3>{c01 * r, c11 * r, c21 * r},
-                    vec<T, 3>{c02 * r, c12 * r, c22 * r}};
+        template <std::floating_point T> constexpr auto inverse3(const mat<T, 3>& a) {
+            const T a00 = a[0].x, a01 = a[0].y, a02 = a[0].z;
+            const T a10 = a[1].x, a11 = a[1].y, a12 = a[1].z;
+            const T a20 = a[2].x, a21 = a[2].y, a22 = a[2].z;
+            const T c00 = a11 * a22 - a21 * a12;
+            const T c10 = a01 * a22 - a21 * a02;
+            const T c20 = a01 * a12 - a11 * a02;
+            const T r = T(1) / ((a00 * c00 - a10 * c10) + a20 * c20);
+            return mat<T, 3>{vec<T, 3>{c00 * r, -c10 * r, c20 * r},
+                             vec<T, 3>{-(a10 * a22 - a20 * a12) * r, (a00 * a22 - a20 * a02) * r,
+                                       -(a00 * a12 - a10 * a02) * r},
+                             vec<T, 3>{(a10 * a21 - a20 * a11) * r, -(a00 * a21 - a20 * a01) * r,
+                                       (a00 * a11 - a10 * a01) * r}};
         }
     }
     template <std::floating_point T, std::size_t N> constexpr mat<T, N> inverse_unchecked(const mat<T, N>& a) {
