@@ -69,13 +69,9 @@ All constexpr functions are implicitly inline; hot arithmetic functions addition
 
 
 
-## Additional operations
-
-The library includes dual-quaternion rigid transforms, ray/plane/sphere/triangle intersections, SQUAD, projection and reflection operations, adjugate, QR/RQ, symmetric eigendecomposition, PCA, transformation decomposition with skew and perspective, integer multiple and bit operations, Morton encoding, reversible integer YCoCg-R, flat iterators, string conversion, explicit random generators, and deterministic Perlin and Simplex noise for dimensions 2–4. Noise sequences are independent of GLM; RNG state is explicitly supplied. String formatting can allocate. Flat iterators do not imply contiguous raw pointer access. Dual-quaternion rigid transforms require normalized rigid inputs; decompositions and eigensolvers require valid finite matrices. The API is not a source-compatible GLM replacement; overloads, naming and numerical contracts can differ.
-
 ## Verification summary
 
-Production header SHA-256: `2ae4c98318342dd63d50297dfb09260c48ee01a698a07fdd416906517224067e`. GCC 14.2 Linux, C++26 language mode. 48/48 regression programs passed at O3 AVX2; 120/120 selected API/Morton/palette profile tests passed (120 completed). Targeted 30-profile benchmarks confirm faster unpacking (median new/old 4.48x UNORM and 4.75x SNORM), and faster adjugate/Morton operations compared with their initial draft. Two out of 240 final GLM comparisons fell below 90% of GLM throughput by median, neither with its entire median interval below the threshold. No whole-library speed guarantee or verified Windows GCC 16.2 support. See separate benchmark and results archives for methodology and raw data.
+Production header SHA-256: `371f7ed8a630f3d630e49f0d52305c0171843aa5e431048ba4dac3ea9b0bf26d`. GCC 14.2 Linux, C++26 language mode, GLM 1.0.3 pure/forced inline. 4x4 inverse retains the prior block-adjugate implementation. The accepted new unit-quaternion matrix conversion doubles three imaginary components once and reuses their products. In 480 paired cases (30 profiles, two argument modes and two buffer sizes), the median ratios new/GLM for FP32 and FP64 mat3_cast were 1.1519 and 1.1554; mat4_cast ratios were 1.0289 and 1.0043. One new/GLM case was below 0.90, 36 below 0.99; zero new/previous cases were below 0.90. No numerical mismatches in those benchmarks. The final palette-only expansion does not change arithmetic from that measured candidate. 120/120 final regression runs passed across 30 profiles (palette, projection, quaternion accuracy, extended API). Numerical tests include FP32/FP64/long double unit quaternions. No manual SIMD or inline ASM found by the production-header lexical guard. No full-catalog 30-profile revalidation, universal speed guarantee, or GCC 16.2 Windows verification. See the separate test and results archives for raw measurements and rejected experiments.
 
 ## Third-party color attribution
 
@@ -239,3 +235,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
+
+
+## Update: integer unpacking (2026-12-11)
+
+The verification summary above describes the recovered baseline, not this new header. Current header SHA-256: `334bf8c3eb8737e585f21a14aa536699dd54b65d72c143451074e044a391238b`. The only production change is the exact little-endian `unpack_integer` memcpy path for tightly laid out 2- and 4-lane vectors. The previous constexpr and portable fallback remain. No other arithmetic or public API changed. See OPTIMIZATION_REPORT.md for current verification.
