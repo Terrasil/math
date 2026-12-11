@@ -155,7 +155,3 @@ Checked operations return `std::optional` to indicate failure. Unchecked operati
 * Color processing
 * GPU data preparation
 * Numerical and parallel data processing
-
-### License Notices
-
-See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for third-party attribution and license notices.
